@@ -199,7 +199,7 @@ void    R_Shutdown(bool total);
 // are flood filled to eliminate mip map edge errors, and pics have
 // an implicit "pics/" prepended to the name. (a pic name that starts with a
 // slash will not use the "pics/" prefix or the ".pcx" postfix)
-void    R_BeginRegistration(const char *map);
+void    R_BeginRegistration(const char *map);    // the .bsp's path, or NULL
 qhandle_t R_RegisterModel(const char *name);
 qhandle_t R_RegisterImage(const char *name, imagetype_t type,
                           imageflags_t flags);
