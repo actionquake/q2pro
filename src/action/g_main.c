@@ -533,8 +533,6 @@ cvar_t *jump;			// jumping mod
 
 // BEGIN AQ2 ETE
 cvar_t *esp;
-cvar_t *atl;
-cvar_t *etv;
 cvar_t *esp_atl;
 cvar_t *esp_punish;
 cvar_t *esp_etv_halftime;
@@ -828,24 +826,37 @@ void ClientEndServerFrames (void)
 	int i, updateLayout = 0, spectators = 0;
 	edict_t *ent;
 
+	// Stagger intermission scoreboard sends across frames
 	if (level.intermission_framenum) {
 		for (i = 0, ent = g_edicts + 1; i < game.maxclients; i++, ent++) {
 			if (!ent->inuse || !ent->client)
 				continue;
 
 			ClientEndServerFrame(ent);
+
+			if (ent->client->needs_intermission_scoreboard) {
+				int frames_since = level.realFramenum - level.intermission_framenum;
+				int my_slot = i % 4;
+				if (frames_since >= my_slot) {
+					DeathmatchScoreboardMessage(ent, NULL);
+#ifndef NO_BOTS
+					if (!ent->is_bot)
+#endif
+					gi.unicast(ent, true);
+					ent->client->needs_intermission_scoreboard = false;
+				}
+			}
 		}
 		return;
 	}
 
+	// teams_changed forces immediate update for all clients
 	if( teams_changed && FRAMESYNC )
 	{
 		updateLayout = 1;
 		teams_changed = false;
 		UpdateJoinMenu();
 	}
-	else if( !(level.realFramenum % (3 * HZ)) )
-		updateLayout = 1;
 
 	// calc the player views now that all pushing
 	// and damage has been added
@@ -856,7 +867,20 @@ void ClientEndServerFrames (void)
 
 		ClientEndServerFrame(ent);
 
-		if (updateLayout && ent->client->layout) {
+		// Stagger periodic layout updates: each client on a different frame
+		// within the cycle, unless forced by teams_changed.
+		// Cycle = max(3*HZ, maxclients) so every client gets a unique slot.
+		// When maxclients <= 3*HZ (typical), cycle stays 3s and the refresh
+		// rate is unchanged. When maxclients > 3*HZ (e.g., 64-player server
+		// at HZ=10 gives 3*HZ=30), the cycle expands to maxclients frames
+		// so refresh slows slightly but no two clients collide into the
+		// same frame slot (which previously left some slots empty and
+		// others double-loaded).
+		int stagger_cycle = (game.maxclients > 3 * HZ) ? game.maxclients : 3 * HZ;
+		int clientUpdate = updateLayout ||
+			((level.realFramenum % stagger_cycle) == (i % stagger_cycle));
+
+		if (clientUpdate && ent->client->layout) {
 			if (ent->client->layout == LAYOUT_MENU)
 				PMenu_Update(ent);
 			else
@@ -871,7 +895,8 @@ void ClientEndServerFrames (void)
 			spectators++;
 	}
 
-	if (updateLayout && spectators && spectator_hud->value >= 0) {
+	int updateSpectators = updateLayout || !(level.realFramenum % (3 * HZ));
+	if (updateSpectators && spectators && spectator_hud->value >= 0) {
 		G_UpdateSpectatorStatusbar();
 		if (level.spec_statusbar_lastupdate >= level.realFramenum - 3 * HZ)
 		{
@@ -1344,18 +1369,24 @@ void G_RunFrame (void)
 		return;
 	}
 
-	// LRCON quit_on_empty logic
+	// LRCON quit_on_empty logic.
+	// Uses its own quit_empty_time field — sharing level.emptyTime with the
+	// empty_rotate accumulator above caused the old comparison
+	// `level.time - level.emptyTime > 5.0` to fire after one frame when a
+	// player left a long-running server (level.time was already large but
+	// emptyTime had just incremented from 0). Sentinel -1.0f means "not
+	// currently empty" so we can distinguish from level.time == 0 at start.
 	if (game.lrcon_config.quit_on_empty) {
 		if (empty) {
-			if (level.emptyTime == 0) {
-				level.emptyTime = level.time;
+			if (level.quit_empty_time < 0) {
+				level.quit_empty_time = level.time;
 				gi.dprintf("LRCON: Server empty, will quit in 5 seconds\n");
-			} else if (level.time - level.emptyTime > 5.0) {
+			} else if (level.time - level.quit_empty_time > 5.0f) {
 				gi.dprintf("LRCON: Quitting server (empty for 5+ seconds)\n");
 				gi.AddCommandString("quit\n");
 			}
 		} else {
-			level.emptyTime = 0;
+			level.quit_empty_time = -1.0f;
 		}
 	}
 
