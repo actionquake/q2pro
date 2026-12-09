@@ -688,12 +688,14 @@ void Cmd_Lens_f(edict_t * ent)
 
 void Cmd_Weapon_f(edict_t * ent)
 {
-	int dead;
+	// Firing modes can only be changed while alive
+	if (!IS_ALIVE(ent)) {
+		ent->client->weapon_attempts = 0;
+		return;
+	}
 
 	if (!ent->client->weapon)
 		return;
-
-	dead = !IS_ALIVE(ent);
 
 	ent->client->weapon_attempts--;
 	if (ent->client->weapon_attempts < 0)
@@ -719,8 +721,7 @@ void Cmd_Weapon_f(edict_t * ent)
 
 	switch(ent->client->weapon->typeNum) {
 	case MK23_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.mk23_mode = !(ent->client->pers.mk23_mode);
 		if (ent->client->pers.mk23_mode)
 			gi.cprintf(ent, PRINT_HIGH, "MK23 Pistol set for semi-automatic action\n");
@@ -728,8 +729,7 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "MK23 Pistol set for automatic action\n");
 		break;
 	case MP5_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.mp5_mode = !(ent->client->pers.mp5_mode);
 		if (ent->client->pers.mp5_mode)
 			gi.cprintf(ent, PRINT_HIGH, "MP5 set to 3 Round Burst mode\n");
@@ -737,8 +737,7 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "MP5 set to Full Automatic mode\n");
 		break;
 	case M4_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.m4_mode = !(ent->client->pers.m4_mode);
 		if (ent->client->pers.m4_mode)
 			gi.cprintf(ent, PRINT_HIGH, "M4 set to 3 Round Burst mode\n");
@@ -746,9 +745,6 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "M4 set to Full Automatic mode\n");
 		break;
 	case SNIPER_NUM:
-		if (dead)
-			return;
-		
 		if (!ent->client->desired_zoom)
 			_ZoomIn(ent, true);	// standard behaviour
 
@@ -760,8 +756,7 @@ void Cmd_Weapon_f(edict_t * ent)
 		if(!hc_single->value)
 			return;
 
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 
 		ent->client->pers.hc_mode = !(ent->client->pers.hc_mode);
 		if (ent->client->pers.hc_mode)
@@ -771,8 +766,6 @@ void Cmd_Weapon_f(edict_t * ent)
 		// AQ2:TNG End
 		break;
 	case KNIFE_NUM:
-		if (dead)
-			return;
 		if (ent->client->weaponstate == WEAPON_READY) {
 			ent->client->pers.knife_mode = !(ent->client->pers.knife_mode);
 			ent->client->weaponstate = WEAPON_ACTIVATING;
