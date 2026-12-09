@@ -1979,6 +1979,7 @@ void ResetScores (qboolean playerScores)
 			continue;
 
 		ent->client->resp.score = 0;
+		ent->client->resp.active_frames = 0;
 		ent->client->resp.kills = 0;
 		ent->client->resp.damage_dealt = 0;
 		ent->client->resp.streakHS = 0;

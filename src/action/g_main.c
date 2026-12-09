@@ -1434,8 +1434,9 @@ void G_RunFrame (void)
 
 				ClientBeginServerFrame (ent);
 
-			if (team_game_going && ent->client->resp.team != NOTEAM && !ent->client->resp.subteam)
-				ent->client->resp.active_frames++;
+				// Matchmode only: other modes keep using connected time for FPM
+				if (matchmode->value && team_game_going && ent->client->resp.team != NOTEAM && !ent->client->resp.subteam)
+					ent->client->resp.active_frames++;
 
 #ifndef NO_BOTS
 				// allow bots to think
