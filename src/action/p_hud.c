@@ -1236,7 +1236,9 @@ void HUD_SpectatorUpdate(edict_t *clent)
 		if (teamplay->value) {
 			if (!(clent->client->pers.spec_flags & SPECFL_SPECHUD_NEW)) // hide all elements since client doesn't want them
 			{
-				for (i = 0; i <= h_spectator_time_ss; i++)
+				// h_spectator_time_sep (the timer's ':') is the last item, after
+				// the digits: stopping at h_spectator_time_ss left it on screen
+				for (i = 0; i <= h_spectator_time_sep; i++)
 				{
 					Ghud_SetFlags(clent, hud[i], GHF_HIDE);
 				}
