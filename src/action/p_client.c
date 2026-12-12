@@ -825,6 +825,8 @@ void Subtract_Frag(edict_t * ent)
 	ent->client->resp.score--;
 	ent->client->resp.streakKills = 0;
 	ent->client->resp.roundStreakKills = 0;
+	ent->client->resp.streakAssists = 0;
+	ent->client->resp.roundAssists = 0;
 	if(teamdm->value)
 		UpdateTeamScore(ent->client->resp.team, teams[ent->client->resp.team].score - 1);
 }
@@ -838,7 +840,132 @@ void Add_Death( edict_t *ent, qboolean end_streak )
 	if( end_streak ) {
 		ent->client->resp.streakKills = 0;
 		ent->client->resp.roundStreakKills = 0;
+		ent->client->resp.streakAssists = 0;
+		ent->client->resp.roundAssists = 0;
 	}
+}
+
+/*
+==================
+Assists
+
+Teamplay rounds only. When an enemy dies to a frag, every other player on a
+team opposing the victim gets an assist if they removed at least
+assist_mindmg (40) true damage from the victim this round (health actually
+lost, RoundDmg_Get), or if their leg hit on the victim is still active (the
+victim has not bandaged since). The killer never gets an assist for their
+own kill.
+
+assist_msg: 0 = no message, 1 = at once (default), 2 = held back until the
+assister dies or the round ends. With 1, a living assister also gets the
+obituary, as the victim's last attacker always does (PrintDeathMessage).
+The count follows use_killcounts, like "Kill count".
+==================
+*/
+static cvar_t *assist_mindmg_cv;
+static cvar_t *assist_msg_cv;
+
+static int Assist_MinDmg(void)
+{
+	if (!assist_mindmg_cv)
+		assist_mindmg_cv = gi.cvar("assist_mindmg", "40", 0);
+	return (int)assist_mindmg_cv->value;
+}
+
+static int Assist_Msg(void)
+{
+	if (!assist_msg_cv)
+		assist_msg_cv = gi.cvar("assist_msg", "1", 0);
+	return (int)assist_msg_cv->value;
+}
+
+static int Assist_Count(const edict_t *ent)
+{
+	if (use_killcounts->value)
+		return ent->client->resp.roundAssists;
+	return ent->client->resp.streakAssists;
+}
+
+void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg)
+{
+	int i, v, dmg, mindmg, mode;
+	qboolean enough, legs;
+	edict_t *ent;
+	gclient_t *cl;
+	char what[64];
+
+	if (in_warmup || !teamplay->value || !team_round_going)
+		return;
+	if (!victim || !victim->client || !killer || !killer->client)
+		return;
+
+	v = victim->client - game.clients;
+	mindmg = Assist_MinDmg();
+	mode = Assist_Msg();
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		ent = g_edicts + 1 + i;
+		if (!ent->inuse || !ent->client || ent == victim || ent == killer)
+			continue;
+		cl = ent->client;
+		if (cl->resp.team == NOTEAM || OnSameTeam(ent, victim))
+			continue;
+
+		dmg = RoundDmg_Get(i, v);
+		legs = RoundDmg_LegHit(i, v);
+		enough = (mindmg > 0) ? (dmg >= mindmg) : (dmg > 0);
+		if (!enough && !legs)
+			continue;
+
+		cl->resp.assists++;
+		cl->resp.streakAssists++;
+		cl->resp.roundAssists++;
+
+		if (mode <= 0 || ent->is_bot)
+			continue;
+
+		if (enough)
+			Q_snprintf(what, sizeof(what), "%d damage to %s", dmg, victim->client->pers.netname);
+		else
+			Q_snprintf(what, sizeof(what), "leg hit on %s", victim->client->pers.netname);
+
+		// assist_msg 2: a living assister hears about it when they die or the round ends
+		if (mode >= 2 && ent->solid != SOLID_NOT) {
+			if (cl->assist_pending)
+				Q_strncatz(cl->assist_pending_msg, ", ", sizeof(cl->assist_pending_msg));
+			Q_strncatz(cl->assist_pending_msg, what, sizeof(cl->assist_pending_msg));
+			cl->assist_pending++;
+			continue;
+		}
+
+		// Dead players already got the obituary from PrintDeathMessage
+		if (death_msg && ent->solid != SOLID_NOT)
+			gi.cprintf(ent, PRINT_MEDIUM, "%s", death_msg);
+		gi.cprintf(ent, PRINT_HIGH, "Assist count: %d (%s)\n", Assist_Count(ent), what);
+	}
+}
+
+// assist_msg 2: print the assists held back for this player
+void Assists_Flush(edict_t *ent)
+{
+	gclient_t *cl;
+
+	if (!ent || !ent->inuse || !(cl = ent->client) || !cl->assist_pending)
+		return;
+
+	if (!ent->is_bot)
+		gi.cprintf(ent, PRINT_HIGH, "Assist count: %d (%s)\n", Assist_Count(ent), cl->assist_pending_msg);
+	cl->assist_pending = 0;
+	cl->assist_pending_msg[0] = 0;
+}
+
+void Assists_FlushAll(void)
+{
+	int i;
+
+	for (i = 0; i < game.maxclients; i++)
+		Assists_Flush(g_edicts + 1 + i);
 }
 
 // FRIENDLY FIRE functions
@@ -1039,6 +1166,9 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 	char *special_message = NULL;
 	int n;
 
+	// assist_msg 2: this player's held-back assists, before their death resets the count
+	Assists_Flush(self);
+
 	self->client->resp.ctf_capstreak = 0;
 	self->client->resp.dom_capstreak = 0;
 
@@ -1199,6 +1329,7 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 			else
 			{
 				Add_Frag(self->client->attacker, MOD_UNKNOWN);
+				Add_Assists(self, self->client->attacker, death_msg);
 				Add_Death( self, true );
 			}
 
@@ -1574,6 +1705,7 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 				if (!teamplay->value || mod != MOD_TELEFRAG) {
 					Add_Frag(attacker, mod);
 					attacker->client->radio_num_kills++;
+					Add_Assists(self, attacker, death_msg);
 					Add_Death( self, true );
 				}
 			}
@@ -3070,6 +3202,9 @@ void ClientFixLegs(edict_t *ent)
 	ent->client->leg_damage = 0;
 	ent->client->leghits = 0;
 	ent->client->leg_dam_count = 0;
+
+	// legs fixed: earlier leg hits no longer earn an assist
+	RoundDmg_ClearLegs(ent->client - game.clients);
 }
 
 
@@ -4052,6 +4187,7 @@ void CreateGhost(edict_t * ent)
 	ghost->team_kills = ent->client->resp.team_kills;
 	ghost->streakKillsHighest = ent->client->resp.streakKillsHighest;
 	ghost->streakHSHighest = ent->client->resp.streakHSHighest;
+	ghost->assists = ent->client->resp.assists;
 
 	// Teamplay variables
 	if (teamplay->value) {

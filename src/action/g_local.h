@@ -2074,6 +2074,9 @@ typedef struct
   int hitsTotal;					//Total number of hits
   int streakKills;					//Kills in a row
   int roundStreakKills;				//Kills in a row in that round
+  int assists;						//Assists this match (see Add_Assists)
+  int streakAssists;				//Assists since last death, reset like streakKills
+  int roundAssists;					//Assists this round, reset like roundStreakKills
   int streakHS;						//Headshots in a Row
   int streakKillsHighest;			//Highest kills in a row
   int streakHSHighest;				//Highest headshots in a Row
@@ -2320,6 +2323,10 @@ struct gclient_s
 	int			ff_warning;
 
 	int			radio_num_kills;
+
+	// assist_msg 2: assists held back until this player dies or the round ends
+	int			assist_pending;
+	char		assist_pending_msg[256];
 
 	int			last_damaged_part;
 	char		last_damaged_players[256];
@@ -2897,6 +2904,7 @@ typedef struct
 	int team_kills;
 	int streakKillsHighest;
 	int streakHSHighest;
+	int assists;
 
 }
 gghost_t;
@@ -3145,9 +3153,16 @@ qboolean TrueDmg_On(void);		// use_truedmg
 int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
 int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
 
-// g_combat.c -- per-round true damage (round damage summary)
+// g_combat.c -- per-round true damage (round damage summary, assists)
 void RoundDmg_Reset(void);					// round start
 void RoundDmg_ClearSlot(int idx);			// player changed team / slot reused
 int RoundDmg_Get(int att, int vic);			// true damage att did to vic this round
 int RoundDmg_FirstHit(int att, int vic);	// frame (+1) of att's first hit on vic, 0 = never
 void RoundDmg_Bleed(edict_t *ent, int hp);	// Do_Bleeding: hp actually lost this tick
+
+// g_combat.c / p_client.c -- assists
+qboolean RoundDmg_LegHit(int att, int vic);	// att's leg hit on vic is still active (not bandaged)
+void RoundDmg_ClearLegs(int vic);			// vic bandaged: forget who hit the legs
+void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg);
+void Assists_Flush(edict_t *ent);			// print held-back assists (assist_msg 2)
+void Assists_FlushAll(void);				// round end

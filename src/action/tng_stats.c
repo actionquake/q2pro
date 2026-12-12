@@ -369,7 +369,7 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 	}
 	gi.cprintf (targetent, PRINT_HIGH, "\n" STATS_BAR "\n");
 
-	gi.cprintf (targetent, PRINT_HIGH, "Totals: Kills: %d Deaths: %d\n", cl->resp.kills, cl->resp.deaths);
+	gi.cprintf (targetent, PRINT_HIGH, "Totals: Kills: %d Assists: %d Deaths: %d\n", cl->resp.kills, cl->resp.assists, cl->resp.deaths);
 	gi.cprintf(targetent, PRINT_HIGH, "Highest streaks: Kills: %d Headshots: %d\n\n", cl->resp.streakKillsHighest, cl->resp.streakHSHighest);
 }
 

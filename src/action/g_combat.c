@@ -472,6 +472,7 @@ static float round_dmg[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim]
 static int first_hit[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim] level.framenum + 1 of first hit, 0 = never
 static rd_share_t bleed_pool[MAX_CLIENTS][RD_POOL_MAX];	// [victim][entry]
 static int bleed_pool_n[MAX_CLIENTS];				// entries in use, 0 = not initialised
+static qboolean leg_hit[MAX_CLIENTS][MAX_CLIENTS];	// [attacker][victim] leg hit still active (not bandaged), for assists
 
 // Fractions of true damage not yet moved into the integer resp counters
 static float td_acc_total[MAX_CLIENTS];
@@ -482,6 +483,7 @@ void RoundDmg_Reset(void)
 	memset(round_dmg, 0, sizeof(round_dmg));
 	memset(first_hit, 0, sizeof(first_hit));
 	memset(bleed_pool_n, 0, sizeof(bleed_pool_n));
+	memset(leg_hit, 0, sizeof(leg_hit));
 }
 
 void RoundDmg_ClearSlot(int idx)
@@ -492,6 +494,7 @@ void RoundDmg_ClearSlot(int idx)
 	for (j = 0; j < MAX_CLIENTS; j++) {
 		round_dmg[idx][j] = round_dmg[j][idx] = 0;
 		first_hit[idx][j] = first_hit[j][idx] = 0;
+		leg_hit[idx][j] = leg_hit[j][idx] = false;
 
 		// idx's share of others' bleed pools becomes untracked
 		for (i = 1; i < bleed_pool_n[j]; i++) {
@@ -510,6 +513,24 @@ void RoundDmg_ClearSlot(int idx)
 int RoundDmg_Get(int att, int vic)
 {
 	return (int)(round_dmg[att][vic] + 0.5f);
+}
+
+// att's leg hit on vic this round is still active (vic has not bandaged since)
+qboolean RoundDmg_LegHit(int att, int vic)
+{
+	if (att < 0 || att >= MAX_CLIENTS || vic < 0 || vic >= MAX_CLIENTS)
+		return false;
+	return leg_hit[att][vic];
+}
+
+// vic bandaged (ClientFixLegs): nobody's leg hit counts any more
+void RoundDmg_ClearLegs(int vic)
+{
+	int i;
+	if (vic < 0 || vic >= MAX_CLIENTS)
+		return;
+	for (i = 0; i < MAX_CLIENTS; i++)
+		leg_hit[i][vic] = false;
 }
 
 // Frame (+1) when att first hit vic this round, 0 = never
@@ -854,6 +875,11 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 
 				gi.cprintf(targ, PRINT_HIGH, "Leg damage\n");
 				ClientLegDamage(targ);
+
+				// Assists: an active leg hit counts whatever the damage. Not when
+				// the hit did not cripple (enhanced slippers clear leg_damage)
+				if (client->leg_damage && team_round_going && TrueDmg_Counts(targ, attacker, mod))
+					leg_hit[attacker->client - game.clients][client - game.clients] = true;
 			}
 			else if (z_rel < STOMACH_DAMAGE)
 			{

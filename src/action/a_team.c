@@ -1195,6 +1195,9 @@ void killPlayer( edict_t *ent, qboolean suicidePunish )
 {
 	if (!IS_ALIVE(ent))
 		return;
+
+	// assist_msg 2: held-back assists before Add_Death below resets the count
+	Assists_Flush(ent);
 	
 	int damage = 100000;
 
@@ -1212,6 +1215,7 @@ void killPlayer( edict_t *ent, qboolean suicidePunish )
 			
 			if (team_round_going || !OnSameTeam( ent, ent->client->attacker )) {
 				Add_Frag( ent->client->attacker, MOD_SUICIDE );
+				Add_Assists( ent, ent->client->attacker, deathmsg );
 				Subtract_Frag( ent );
 				Add_Death( ent, true );
 			}
@@ -1986,6 +1990,9 @@ void ResetScores (qboolean playerScores)
 		ent->client->resp.streakHS = 0;
 		ent->client->resp.streakKills = 0;
 		ent->client->resp.roundStreakKills = 0;
+		ent->client->resp.assists = 0;
+		ent->client->resp.streakAssists = 0;
+		ent->client->resp.roundAssists = 0;
 		ent->client->resp.ctf_caps = 0;
 		ent->client->resp.ctf_capstreak = 0;
 		ent->client->resp.esp_capstreak = 0;
@@ -2894,6 +2901,7 @@ int WonGame (int winner)
 		}
 	}
 
+	Assists_FlushAll();
 	PrintRoundDamage();
 
 	if (CheckTimelimit())
@@ -2931,6 +2939,7 @@ int WonGame (int winner)
 		for (i = 0; i < game.maxclients; i++) {
 			cl_ent = g_edicts + 1 + i;
 			cl_ent->client->resp.roundStreakKills = 0;
+			cl_ent->client->resp.roundAssists = 0;
 		}
 	}
 
@@ -3913,6 +3922,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'D' ) chars +=  6;
 			else if( field == 'I' ) chars +=  6;
 			else if( field == 'A' ) chars +=  3;
+			else if( field == 'H' ) chars +=  3;
 			else chars ++;
 		}
 
@@ -3941,6 +3951,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'D' ) strcat( string, "Deaths" );
 			else if( field == 'I' ) strcat( string, TrueDmg_On() ? "TruDmg" : "Damage" );
 			else if( field == 'A' ) strcat( string, "Acc" );
+			else if( field == 'H' ) strcat( string, "Ast" );
 			else sprintf( string + strlen(string), "%c", sb[ i ] );
 		}
 
@@ -3963,6 +3974,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'D' ) strcat( string, "\x9D\x9E\x9E\x9E\x9E\x9F" );
 			else if( field == 'I' ) strcat( string, "\x9D\x9E\x9E\x9E\x9E\x9F" );
 			else if( field == 'A' ) strcat( string, "\x9D\x9E\x9F" );
+			else if( field == 'H' ) strcat( string, "\x9D\x9E\x9F" );
 			else sprintf( string + strlen(string), "%c", sb[ i ] );
 		}
 
@@ -4037,6 +4049,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 				else if( field == 'D' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, cl->resp.deaths) );
 				else if( field == 'I' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, Stats_Damage(cl)) );
 				else if( field == 'A' ) Q_snprintf( buf, sizeof(buf), "%3.f", cl->resp.shotsTotal ? (double) cl->resp.hitsTotal * 100.0 / (double) cl->resp.shotsTotal : 0. );
+				else if( field == 'H' ) Q_snprintf( buf, sizeof(buf), "%3i", min( 999, cl->resp.assists ) );
 				else sprintf( buf, "%c", sb[ j ] );
 
 				strcat( string, buf );
