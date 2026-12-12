@@ -270,8 +270,8 @@ jobs:
 
       # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
       # openssl/cmake/... from source and blows the job timeout. MacPorts still
-      # publishes prebuilt x86_64 archives. -b = binary only: fail fast instead
-      # of silently compiling from source.
+      # publishes prebuilt x86_64 archives; a port without one (e.g. a fresh
+      # version bump) falls back to a source build, small for leaf ports.
       - name: Install MacPorts
         run: |
           curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
@@ -284,7 +284,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo /opt/local/bin/port -N selfupdate
-          sudo /opt/local/bin/port -N -b install pkgconfig meson libpng libsdl2 openal-soft zlib curl libjpeg-turbo ossp-uuid jansson
+          sudo /opt/local/bin/port -N install pkgconfig meson libpng libsdl2 openal-soft zlib curl libjpeg-turbo ossp-uuid jansson
 
       - name: Build
         run: |
@@ -514,8 +514,8 @@ jobs:
 
       # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
       # openssl/cmake/... from source and blows the job timeout. MacPorts still
-      # publishes prebuilt x86_64 archives. -b = binary only: fail fast instead
-      # of silently compiling from source.
+      # publishes prebuilt x86_64 archives; a port without one (e.g. a fresh
+      # version bump) falls back to a source build, small for leaf ports.
       - name: Install MacPorts
         run: |
           curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
@@ -528,7 +528,7 @@ jobs:
       - name: Install build + bundling dependencies
         run: |
           sudo /opt/local/bin/port -N selfupdate
-          sudo /opt/local/bin/port -N -b install pkgconfig meson cmake libpng openal-soft zlib curl libjpeg-turbo ossp-uuid jansson dylibbundler
+          sudo /opt/local/bin/port -N install pkgconfig meson cmake libpng openal-soft zlib curl libjpeg-turbo ossp-uuid jansson dylibbundler
 
       - name: Build real SDL2 from source (Homebrew sdl2 is sdl2-compat, which dlopens SDL3 at runtime and can't be bundled)
         run: |
