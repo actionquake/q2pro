@@ -268,11 +268,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
+      # openssl/cmake/... from source and blows the job timeout. MacPorts still
+      # publishes prebuilt x86_64 archives. -b = binary only: fail fast instead
+      # of silently compiling from source.
+      - name: Install MacPorts
+        run: |
+          curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
+          sudo installer -pkg MacPorts-$MPV-15-Sequoia.pkg -target /
+          echo /opt/local/bin  >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+        env:
+          MPV: "2.12.7"
+
       - name: Install dependencies
         run: |
-          brew install pkg-config meson libpng sdl2 \
-          openal-soft zlib curl ffmpeg jpeg-turbo \
-          ossp-uuid jansson
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N -b install pkgconfig meson libpng libsdl2 openal-soft zlib curl libjpeg-turbo ossp-uuid jansson
 
       - name: Build
         run: |
@@ -280,7 +292,7 @@ jobs:
           meson compile -vC builddir
         env:
           CC: "gcc"
-          PKG_CONFIG_PATH: "/usr/local/opt/openal-soft/lib/pkgconfig"
+          PKG_CONFIG_PATH: "/opt/local/lib/pkgconfig"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Set binaries as executable
@@ -500,9 +512,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
+      # openssl/cmake/... from source and blows the job timeout. MacPorts still
+      # publishes prebuilt x86_64 archives. -b = binary only: fail fast instead
+      # of silently compiling from source.
+      - name: Install MacPorts
+        run: |
+          curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
+          sudo installer -pkg MacPorts-$MPV-15-Sequoia.pkg -target /
+          echo /opt/local/bin  >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+        env:
+          MPV: "2.12.7"
+
       - name: Install build + bundling dependencies
         run: |
-          brew install pkg-config meson cmake libpng openal-soft zlib curl ffmpeg jpeg-turbo ossp-uuid jansson dylibbundler
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N -b install pkgconfig meson cmake libpng openal-soft zlib curl libjpeg-turbo ossp-uuid jansson dylibbundler
 
       - name: Build real SDL2 from source (Homebrew sdl2 is sdl2-compat, which dlopens SDL3 at runtime and can't be bundled)
         run: |
@@ -526,7 +552,7 @@ jobs:
           meson compile -vC builddir
         env:
           CC: "gcc"
-          PKG_CONFIG_PATH: "/Users/runner/sdl2/lib/pkgconfig:/usr/local/opt/openal-soft/lib/pkgconfig"
+          PKG_CONFIG_PATH: "/Users/runner/sdl2/lib/pkgconfig:/opt/local/lib/pkgconfig"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Assemble AQtion.app bundle
@@ -557,6 +583,7 @@ jobs:
             -x "$APP/Contents/MacOS/action/gamex86_64.dylib" \
             -d "$APP/Contents/Frameworks/" \
             -s /Users/runner/sdl2/lib \
+            -s /opt/local/lib \
             -p "@executable_path/../Frameworks/" </dev/null
 
       - name: Dedupe LC_RPATH (dyld aborts on duplicates)
