@@ -2852,12 +2852,10 @@ int WonGame (int winner)
 	int i;
 	char arg[64];
 
-	gi.bprintf (PRINT_HIGH, "The round is over:\n");
-	IRC_printf (IRC_T_GAME, "The round is over:");
 	if (winner == WINNER_TIE)
 	{
-		gi.bprintf (PRINT_HIGH, "It was a tie, no points awarded!\n");
-		IRC_printf (IRC_T_GAME, "It was a tie, no points awarded!");
+		gi.bprintf (PRINT_HIGH, "The round is over: It was a tie, no points awarded!\n");
+		IRC_printf (IRC_T_GAME, "The round is over: It was a tie, no points awarded!");
 
 		if(use_warnings->value)
 			gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_teamwins[0], 1.0, ATTN_NONE, 0.0);
@@ -2876,17 +2874,22 @@ int WonGame (int winner)
 
 			if (player)
 			{
-				gi.bprintf (PRINT_HIGH, "%s was victorious!\n",
+				gi.bprintf (PRINT_HIGH, "The round is over: %s was victorious!\n",
 				player->client->pers.netname);
-				IRC_printf (IRC_T_GAME, "%n was victorious!",
+				IRC_printf (IRC_T_GAME, "The round is over: %n was victorious!",
 				player->client->pers.netname);
 				TourneyWinner (player);
+			}
+			else
+			{
+				gi.bprintf (PRINT_HIGH, "The round is over:\n");
+				IRC_printf (IRC_T_GAME, "The round is over:");
 			}
 		}
 		else
 		{
-			gi.bprintf (PRINT_HIGH, "%s won!\n", TeamName(winner));
-			IRC_printf (IRC_T_GAME, "%n won!", TeamName(winner));
+			gi.bprintf (PRINT_HIGH, "The round is over: %s won!\n", TeamName(winner));
+			IRC_printf (IRC_T_GAME, "The round is over: %n won!", TeamName(winner));
 			// AQ:TNG Igor[Rock] changing sound dir
 			if(use_warnings->value)
 				gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_teamwins[winner], 1.0, ATTN_NONE, 0.0);
