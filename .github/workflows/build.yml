@@ -301,6 +301,8 @@ jobs:
         env:
           CC: "gcc"
           PKG_CONFIG_PATH: "/opt/local/lib/pkgconfig"
+          # meson.build hard-codes -luuid with no -L; MacPorts libs are off the default linker path
+          LIBRARY_PATH: "/opt/local/lib"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Set binaries as executable
@@ -561,6 +563,8 @@ jobs:
         env:
           CC: "gcc"
           PKG_CONFIG_PATH: "/Users/runner/sdl2/lib/pkgconfig:/opt/local/lib/pkgconfig"
+          # meson.build hard-codes -luuid with no -L; MacPorts libs are off the default linker path
+          LIBRARY_PATH: "/opt/local/lib"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Assemble AQtion.app bundle
