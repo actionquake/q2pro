@@ -181,11 +181,10 @@ jobs:
             builddir/gamex86_64.so
 
   linuxARM64:
-    # self-hosted: never run code from a fork PR on our own machines. A fork PR gets
-    # no run here until a maintainer pushes the branch to this repo (skipped = passing).
-    if: github.repository == 'actionquake/q2pro' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: [self-hosted, ARM64]
+    # GitHub-hosted ubuntu-22.04 arm64 so the binary links against glibc 2.35
+    # and runs in the ubuntu:22.04 server image (a self-hosted Pi 5 on Debian 13 produced glibc 2.38+ binaries).
+    if: github.repository == 'actionquake/q2pro'
+    runs-on: ubuntu-22.04-arm
     timeout-minutes: 30
     strategy:
       matrix:
@@ -193,14 +192,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # - name: Install dependencies
-      #   run: |
-      #     sudo apt-get update
-      #     sudo apt-get install -y meson libsdl2-dev libopenal-dev \
-      #     libpng-dev libjpeg-dev zlib1g-dev mesa-common-dev \
-      #     libcurl4-gnutls-dev libx11-dev libxi-dev \
-      #     libwayland-dev wayland-protocols libdecor-0-dev patchelf \
-      #     libogg-dev libvorbis-dev
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson libsdl2-dev libopenal-dev \
+          libpng-dev libjpeg-dev zlib1g-dev mesa-common-dev \
+          libcurl4-openssl-dev libx11-dev libxi-dev \
+          libwayland-dev wayland-protocols libdecor-0-dev \
+          libavcodec-dev libavformat-dev libavutil-dev \
+          libswresample-dev libswscale-dev \
+          uuid-dev
+
+      - name: Install libjansson libs from source
+        run: |
+          wget https://github.com/akheron/jansson/releases/download/v2.14/jansson-2.14.tar.gz
+          tar xfz jansson-2.14.tar.gz && cd jansson-2.14
+          CFLAGS="-fPIC" ./configure
+          make && sudo make install
 
       - name: Build
         run: |
