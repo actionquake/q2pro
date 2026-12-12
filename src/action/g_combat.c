@@ -865,13 +865,15 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 			if (client && attacker->client)
 			{
 				if (!friendlyFire && !in_warmup) {
+					qboolean raw = targ != attacker;	// self damage never counts as damage dealt
 					if (mod != MOD_TELEFRAG) {
-						attacker->client->resp.damage_dealt += damage;
+						if (raw)
+							attacker->client->resp.damage_dealt += damage;
 						// Hit markers
 						attacker->client->damage_dealt += damage;
 					}
-					if (mod > 0 && mod < MAX_GUNSTAT) {
-						attacker->client->resp.gunstats[mod].damage += damage;
+					if (raw && Stats_GunSlot(mod)) {
+						attacker->client->resp.gunstats[Stats_GunSlot(mod)].damage += damage;
 					}
 				}
 
@@ -932,22 +934,16 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		if (attacker->client)
 		{
 			if (!friendlyFire && !in_warmup) {
+				qboolean raw = targ != attacker;	// self damage never counts as damage dealt
 				if (mod != MOD_TELEFRAG) {
-					attacker->client->resp.damage_dealt += damage;
+					if (raw)
+						attacker->client->resp.damage_dealt += damage;
 					// Hit markers
 					attacker->client->damage_dealt += damage;
 				}
-				// All normal weapon damage
-				if (mod > 0 && mod < MAX_GUNSTAT) {
-					attacker->client->resp.gunstats[mod].damage += damage;
-				}
-				// Grenade splash, grenade impact, kicks and punch damage
-				if (mod > 0 &&
-				((mod == MOD_HG_SPLASH) ||
-				(mod == MOD_KICK) ||
-				(mod == MOD_PUNCH) ||
-				(mod == MOD_GRENADE_IMPACT))) {
-					attacker->client->resp.gunstats[mod].damage += damage;
+				// Weapon damage: guns, grenade (incl. held), punch, kick, grenade bonk
+				if (raw && Stats_GunSlot(mod)) {
+					attacker->client->resp.gunstats[Stats_GunSlot(mod)].damage += damage;
 				}
 			}
 
@@ -966,13 +962,16 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
   T_RadiusDamage
   ============
 */
-void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
+// Returns the number of other living players actually hurt (for grenade hit stats).
+// Teammates only get hurt, and so only count, when friendly fire is on.
+int T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 		edict_t * ignore, float radius, int mod)
 {
 	float points;
 	edict_t *ent = NULL;
 	vec3_t v;
 	vec3_t dir;
+	int hurt = 0;
 
 	while ((ent = findradius (ent, inflictor->s.origin, radius)) != NULL)
 	{
@@ -1003,12 +1002,20 @@ void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 #endif
 			if (CanDamage (ent, inflictor))
 			{
+				qboolean other = ent->client && attacker && attacker->client && ent != attacker
+					&& IS_ALIVE(ent);
+				int health = ent->health, bleeding = other ? ent->client->bleeding : 0;
+
 				VectorSubtract (ent->s.origin, inflictor->s.origin, dir);
 				// zucc scaled up knockback(kick) of grenades
 				T_Damage (ent, inflictor, attacker, dir, ent->s.origin,
 				vec3_origin, (int) (points * .75),
 				(int) (points * .75), DAMAGE_RADIUS, mod);
+
+				if (other && (ent->health != health || ent->client->bleeding != bleeding))
+					hurt++;
 			}
 		}
 	}
+	return hurt;
 }

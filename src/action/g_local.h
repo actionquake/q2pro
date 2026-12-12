@@ -1667,7 +1667,7 @@ qboolean CanDamage (edict_t * targ, edict_t * inflictor);
 void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker,
 	       const vec3_t dir, const vec3_t point, const vec3_t normal, int damage,
 	       int knockback, int dflags, int mod);
-void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
+int T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 		     edict_t * ignore, float radius, int mod);
 
 // damage flags
@@ -1863,6 +1863,8 @@ void P_ProjectSource(gclient_t *client, vec3_t point, vec3_t distance, vec3_t fo
 void weapon_grenade_fire(edict_t* ent, qboolean held);
 void InitTookDamage(void);
 void ProduceShotgunDamageReport(edict_t*);
+void Stats_TookDamageSnapshot(int *out);
+void Stats_ShellHits(edict_t *self, int mod, const int *before);
 
 //tng_stats.c
 void G_RegisterScore(void);
@@ -1935,6 +1937,7 @@ typedef struct gunStats_s
 	int headshots;	//Number of headshots
 	int kills;		//Number of kills
 	int damage;		//Damage dealt
+	int locations[LOC_MAX];	//Hits per location (LOC_*), 0 unused
 } gunStats_t;
 
 typedef struct lt_stats_s
@@ -3132,3 +3135,7 @@ void lc_start_request_function(request_t* request);
 #define CALL_DISCORD_WEBHOOK(msg, type, award) // Do nothing if AQTION_CURL is disabled
 #define CALL_STATS_API(stats) // Do nothing if AQTION_CURL is disabled
 #endif
+
+// tng_stats.c -- weapon stat slots
+int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
+

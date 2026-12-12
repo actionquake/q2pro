@@ -92,70 +92,158 @@ void ResetStats(edict_t *ent)
 	memset(ent->client->resp.gunstats, 0, sizeof(ent->client->resp.gunstats));
 }
 
+// gunstats[] slot for a MOD: guns, grenade (held grenades count as grenade),
+// punch, kick and grenade bonk. 0 = not tracked.
+int Stats_GunSlot(int mod)
+{
+	if (mod > 0 && mod < MAX_GUNSTAT)
+		return mod;
+
+	switch (mod) {
+	case MOD_HG_SPLASH:
+	case MOD_HELD_GRENADE:
+		return MOD_HG_SPLASH;
+	case MOD_PUNCH:
+	case MOD_KICK:
+	case MOD_GRENADE_IMPACT:
+		return mod;
+	default:
+		return 0;
+	}
+}
+
+// Slots that record hits without shots (no accuracy, not part of overall accuracy)
+static qboolean Stats_HitsOnly(int slot)
+{
+	return slot == MOD_KICK || slot == MOD_GRENADE_IMPACT;
+}
+
+static qboolean Stats_Counting(void)
+{
+	return !teamplay->value || team_round_going || stats_afterround->value;
+}
+
 void Stats_AddShot( edict_t *ent, int gun )
 {
+	int slot = Stats_GunSlot(gun);
+
 	if( in_warmup )
 		return;
 
-	if ((unsigned)gun >= MAX_GUNSTAT) {
+	if (!slot || Stats_HitsOnly(slot)) {
 		gi.dprintf( "Stats_AddShot: Bad gun number!\n" );
 		return;
 	}
 
-	if (!teamplay->value || team_round_going || stats_afterround->value) {
-		ent->client->resp.shotsTotal += 1;	// TNG Stats, +1 hit
-		ent->client->resp.gunstats[gun].shots += 1;	// TNG Stats, +1 hit
+	if (Stats_Counting()) {
+		ent->client->resp.shotsTotal += 1;	// TNG Stats, +1 shot
+		ent->client->resp.gunstats[slot].shots += 1;
 	}
 }
 
+// hitPart 0 = no hit location (grenade splash, punch, kick)
 void Stats_AddHit( edict_t *ent, int gun, int hitPart )
 {
+	int slot = Stats_GunSlot(gun);
 	int headShot = (hitPart == LOC_HDAM || hitPart == LOC_KVLR_HELMET) ? 1 : 0;
 
-	ent->client->last_damaged_part = hitPart;
+	if (hitPart > 0)
+		ent->client->last_damaged_part = hitPart;
 
 	if( in_warmup )
 		return;
 
-	// Adjusted logic to be inclusive rather than exclusive
-	if (
-	((unsigned)gun <= MAX_GUNSTAT) || 
-	((unsigned)gun == MOD_KICK) || 
-	((unsigned)gun == MOD_PUNCH) || 
-	((unsigned)gun == MOD_GRENADE_IMPACT)
-	) {
-
-		if (!teamplay->value || team_round_going || stats_afterround->value) {
-			ent->client->resp.hitsTotal++;
-			ent->client->resp.gunstats[gun].hits++;
-			ent->client->resp.hitsLocations[hitPart]++;
-
-			if (headShot)
-				ent->client->resp.gunstats[gun].headshots++;
-		}
-		if (!headShot) {
-			ent->client->resp.streakHS = 0;
-		}
-	}
-	else {
+	if (!slot) {
 		gi.dprintf( "Stats_AddHit: Bad gun number!\n" );
 		return;
 	}
+
+	if (Stats_Counting()) {
+		if (!Stats_HitsOnly(slot))
+			ent->client->resp.hitsTotal++;
+		ent->client->resp.gunstats[slot].hits++;
+
+		if (hitPart > 0 && hitPart < LOC_MAX) {
+			ent->client->resp.hitsLocations[hitPart]++;
+			ent->client->resp.gunstats[slot].locations[hitPart]++;
+		}
+
+		if (headShot)
+			ent->client->resp.gunstats[slot].headshots++;
+	}
+	if (hitPart > 0 && !headShot) {
+		ent->client->resp.streakHS = 0;
+	}
 }
 
+static const char *Stats_GunName(int slot)
+{
+	switch (slot) {
+	case MOD_MK23:			return "Pistol";
+	case MOD_DUAL:			return "Dual Pistols";
+	case MOD_KNIFE:			return "Slashing Knife";
+	case MOD_KNIFE_THROWN:	return "Throwing Knife";
+	case MOD_M4:			return "M4 Assault Rifle";
+	case MOD_MP5:			return "MP5 Submachinegun";
+	case MOD_SNIPER:		return "Sniper Rifle";
+	case MOD_HC:			return "Handcannon";
+	case MOD_M3:			return "M3 Shotgun";
+	case MOD_HG_SPLASH:		return "Grenade Splash";
+	case MOD_GRENADE_IMPACT:	return "Grenade Bonk";
+	case MOD_PUNCH:			return "Punch";
+	case MOD_KICK:			return "Kick";
+	default:				return "Unknown Weapon";
+	}
+}
+
+// Row order for the stats command: guns, then grenade/bonk/punch/kick
+static int Stats_RowOrder(int *rows)
+{
+	int n = 0, y;
+
+	for (y = 1; y < MAX_GUNSTAT; y++)
+		rows[n++] = y;
+	rows[n++] = MOD_HG_SPLASH;
+	rows[n++] = MOD_GRENADE_IMPACT;
+	rows[n++] = MOD_PUNCH;
+	rows[n++] = MOD_KICK;
+	return n;
+}
+
+// Hit-location columns, in display order
+static const int stats_loc_cols[] = { LOC_HDAM, LOC_KVLR_HELMET, LOC_CDAM, LOC_KVLR_VEST, LOC_SDAM, LOC_LDAM };
+#define STATS_LOC_COLS (int)(sizeof(stats_loc_cols) / sizeof(stats_loc_cols[0]))
+
+static void Stats_PrintLocRow(edict_t *targetent, const char *name, const int *locs)
+{
+	char line[128];
+	int c, located = 0;
+
+	for (c = 0; c < STATS_LOC_COLS; c++)
+		located += locs[stats_loc_cols[c]];
+	if (located <= 0)
+		return;
+
+	Q_snprintf(line, sizeof(line), "%-17s", name);
+	for (c = 0; c < STATS_LOC_COLS; c++) {
+		int hits = locs[stats_loc_cols[c]];
+		if (hits <= 0)	// no hits there: leave the cell empty instead of "0%"
+			Q_strncatz(line, "      ", sizeof(line));
+		else
+			Q_strncatz(line, va(" %5.0f", (double)hits * 100.0 / (double)located), sizeof(line));
+	}
+	gi.cprintf(targetent, PRINT_HIGH, "%s\n", line);
+}
+
+#define STATS_BAR "\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F"
 
 void Cmd_Stats_f (edict_t *targetent, char *arg)
 {
-/* Variables Used:                              *
-* stats_shots_t - Total nr of Shots             *
-* stats_shots_h - Total nr of Hits              *
-* headshots     - Total nr of Headshots         *
-*                                               */
-	
 	double	perc_hit;
-	int		total, hits, i, y, len, locHits;
-	char		*string, stathead[64];
+	int		i, y, len, n, rows[MOD_TOTAL], anyRow, anyLoc;
+	char		stathead[80], kills[16], hs[16];
 	edict_t		*ent, *cl_ent;
+	gclient_t	*cl;
 	gunStats_t	*gun;
 
 	if (!targetent->inuse)
@@ -174,19 +262,13 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 				if (!cl_ent->inuse || cl_ent->client->pers.mvdspec)
 					continue;
 
-				hits = total = 0;
-				gun = cl_ent->client->resp.gunstats;
-				for (y = 0; y < MAX_GUNSTAT; y++, gun++) {
-					hits += gun->hits;
-					total += gun->shots;
-				}
-
-				if (total > 0)
-					perc_hit = (double)hits * 100.0 / (double)total;
+				cl = cl_ent->client;
+				if (cl->resp.shotsTotal > 0)
+					perc_hit = (double)cl->resp.hitsTotal * 100.0 / (double)cl->resp.shotsTotal;
 				else
 					perc_hit = 0.0;
 
-				gi.cprintf (targetent, PRINT_HIGH, "   %-3i    %-16s        %6.2f\n", i, cl_ent->client->pers.netname, perc_hit);
+				gi.cprintf (targetent, PRINT_HIGH, "   %-3i    %-16s        %6.2f\n", i, cl->pers.netname, perc_hit);
 			}
 			gi.cprintf (targetent, PRINT_HIGH, "\n  Use \"stats <PlayerID>\" for\n  individual stats\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F\n");
 			return;
@@ -200,15 +282,17 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 		ent = targetent;
 	}
 
-	// Global Stats:
-	hits = total = 0;
-	gun = ent->client->resp.gunstats;
-	for (y = 0; y < MAX_GUNSTAT; y++, gun++) {
-		hits += gun->hits;
-		total += gun->shots;
+	cl = ent->client;
+	n = Stats_RowOrder(rows);
+
+	anyRow = 0;
+	for (i = 0; i < n; i++) {
+		gun = &cl->resp.gunstats[rows[i]];
+		if (gun->shots > 0 || gun->hits > 0)
+			anyRow = 1;
 	}
 
-	sprintf(stathead, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F Statistics for %s \x9D", ent->client->pers.netname);
+	sprintf(stathead, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F Statistics for %s \x9D", cl->pers.netname);
 	len = strlen(stathead);
 	for (i = len; i < 55; i++) {
 		stathead[i] = '\x9E';
@@ -218,110 +302,64 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 
 	gi.cprintf (targetent, PRINT_HIGH, "%s", stathead);
 
-	if (!total) {
+	if (!anyRow) {
 		gi.cprintf (targetent, PRINT_HIGH, "\n  Player has not fired a shot.\n");
-		gi.cprintf (targetent, PRINT_HIGH, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F\n\n");
+		gi.cprintf (targetent, PRINT_HIGH, "\n" STATS_BAR "\n\n");
 		return;
 	}
 
-	gi.cprintf (targetent, PRINT_HIGH, "Weapon            Accuracy Hits/Shots Kills Headshots\n");		
+	// Per weapon: accuracy, hits/shots, kills, headshots, damage.
+	// Number columns are right-aligned to the end of their header.
+	gi.cprintf (targetent, PRINT_HIGH, "%-17s %8s %10s %5s %3s %6s\n", "Weapon", "Accuracy", "Hits/Shots", "Kills", "HS", "Damage");
 
-	gun = ent->client->resp.gunstats;
-	for (y = 0; y < MAX_GUNSTAT; y++, gun++) {
+	for (i = 0; i < n; i++) {
+		y = rows[i];
+		gun = &cl->resp.gunstats[y];
 
-		if (gun->shots <= 0)
+		if (gun->shots <= 0 && gun->hits <= 0)
 			continue;
 
-		switch (y) {
-		case MOD_MK23:
-			string = "Pistol";
-			break;
-		case MOD_DUAL:
-			string = "Dual Pistols";
-			break;
-		case MOD_KNIFE:
-			string = "Slashing Knife";
-			break;
-		case MOD_KNIFE_THROWN:
-			string = "Throwing Knife";
-			break;
-		case MOD_M4:
-			string = "M4 Assault Rifle";
-			break;
-		case MOD_MP5:
-			string = "MP5 Submachinegun";
-			break;
-		case MOD_SNIPER:
-			string = "Sniper Rifle";
-			break;
-		case MOD_HC:
-			string = "Handcannon";
-			break;
-		case MOD_M3:
-			string = "M3 Shotgun";
-			break;
-		default:
-			string = "Unknown Weapon";
-			break;
-		}
+		// zero kills / headshots are left blank
+		Q_snprintf(kills, sizeof(kills), gun->kills ? "%i" : "", gun->kills);
+		Q_snprintf(hs, sizeof(hs), gun->headshots ? "%i" : "", gun->headshots);
 
-		perc_hit = (double)gun->hits * 100.0 / (double)gun->shots; // Percentage of shots that hit
-		gi.cprintf( targetent, PRINT_HIGH, "%-17s  %6.2f  %4i/%-4i  %3i   %5i\n",
-			string, perc_hit, gun->hits, gun->shots, gun->kills, gun->headshots );
-	}
-
-	gi.cprintf (targetent, PRINT_HIGH, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F\n");
-
-
-	// Final Part
-	gi.cprintf (targetent, PRINT_HIGH, "Location                          Hits     (%%)\n");		
-
-	for (y = 0; y < LOC_MAX; y++) {
-		locHits = ent->client->resp.hitsLocations[y];
-
-		if (locHits <= 0)
+		// kick and grenade bonk: hits only, no accuracy
+		if (Stats_HitsOnly(y)) {
+			gi.cprintf( targetent, PRINT_HIGH, "%-17s %8s %4i %-5s %5s %3s %6i\n",
+				Stats_GunName(y), "", gun->hits, "", kills, hs, gun->damage );
 			continue;
-
-		switch (y) {
-		case LOC_HDAM:
-			string = "Head";
-			break;
-		case LOC_CDAM:
-			string = "Chest";
-			break;
-		case LOC_SDAM:
-			string = "Stomach";
-			break;
-		case LOC_LDAM:
-			string = "Legs";
-			break;
-		case LOC_KVLR_HELMET:
-			string = "Kevlar Helmet";
-			break;
-		case LOC_KVLR_VEST:
-			string = "Kevlar Vest";
-			break;
-		case LOC_NO:
-			string = "Spread (Shotgun/Handcannon)";
-			break;
-		default:
-			string = "Unknown";
-			break;
 		}
 
-		perc_hit = (double)locHits * 100.0 / (double)hits;
-		gi.cprintf( targetent, PRINT_HIGH, "%-27s %10i  (%6.2f)\n", string, locHits, perc_hit );
+		perc_hit = gun->shots > 0 ? (double)gun->hits * 100.0 / (double)gun->shots : 0.0;
+		gi.cprintf( targetent, PRINT_HIGH, "%-17s %8.2f %4i/%-5i %5s %3s %6i\n",
+			Stats_GunName(y), perc_hit, gun->hits, gun->shots, kills, hs, gun->damage );
 	}
-	gi.cprintf (targetent, PRINT_HIGH, "\n");
 
-	if (total > 0)
-		perc_hit = (double)hits * 100.0 / (double)total;
-	else
-		perc_hit = 0.0;
+	// Overall accuracy (shotsTotal/hitsTotal: kick and grenade bonk are not included)
+	if (cl->resp.shotsTotal > 0) {
+		perc_hit = (double)cl->resp.hitsTotal * 100.0 / (double)cl->resp.shotsTotal;
+		gi.cprintf( targetent, PRINT_HIGH, "%-17s %8.2f %4i/%-5i\n",
+			"All weapons", perc_hit, cl->resp.hitsTotal, cl->resp.shotsTotal );
+	}
 
-	gi.cprintf (targetent, PRINT_HIGH, "Average Accuracy:                         %.2f\n", perc_hit); // Average
-	gi.cprintf (targetent, PRINT_HIGH, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F\n\n");
-	gi.cprintf(targetent, PRINT_HIGH, "Highest streaks:  kills: %d headshots: %d\n", ent->client->resp.streakKillsHighest, ent->client->resp.streakHSHighest);
+	// Per weapon hit locations, % of that weapon's located hits
+	anyLoc = 0;
+	for (i = 1; i < LOC_NO; i++)
+		if (cl->resp.hitsLocations[i] > 0)
+			anyLoc = 1;
+
+	// a blank line ends each table, the next section starts right under its bar
+	if (anyLoc) {
+		gi.cprintf (targetent, PRINT_HIGH, "\n" STATS_BAR "\n");
+		gi.cprintf (targetent, PRINT_HIGH, "%-17s %5s %5s %5s %5s %5s %5s\n", "Hit location %", "Head", "Helm", "Chest", "Vest", "Stom", "Legs");
+		for (i = 0; i < n; i++)
+			Stats_PrintLocRow(targetent, Stats_GunName(rows[i]), cl->resp.gunstats[rows[i]].locations);
+		Stats_PrintLocRow(targetent, "All weapons", cl->resp.hitsLocations);
+	}
+	gi.cprintf (targetent, PRINT_HIGH, "\n" STATS_BAR "\n");
+
+	gi.cprintf (targetent, PRINT_HIGH, "Totals: Kills: %d Deaths: %d\n", cl->resp.kills, cl->resp.deaths);
+	gi.cprintf(targetent, PRINT_HIGH, "Highest streaks: Kills: %d Headshots: %d\n\n", cl->resp.streakKillsHighest, cl->resp.streakHSHighest);
 }
 
 void A_ScoreboardEndLevel (edict_t * ent, edict_t * killer)

@@ -2818,6 +2818,7 @@ int WonGame (int winner)
 		}
 	}
 
+
 	if (CheckTimelimit())
 		return 1;
 	
