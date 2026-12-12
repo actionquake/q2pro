@@ -1667,7 +1667,7 @@ qboolean CanDamage (edict_t * targ, edict_t * inflictor);
 void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker,
 	       const vec3_t dir, const vec3_t point, const vec3_t normal, int damage,
 	       int knockback, int dflags, int mod);
-void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
+int T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 		     edict_t * ignore, float radius, int mod);
 
 // damage flags
@@ -1863,6 +1863,8 @@ void P_ProjectSource(gclient_t *client, vec3_t point, vec3_t distance, vec3_t fo
 void weapon_grenade_fire(edict_t* ent, qboolean held);
 void InitTookDamage(void);
 void ProduceShotgunDamageReport(edict_t*);
+void Stats_TookDamageSnapshot(int *out);
+void Stats_ShellHits(edict_t *self, int mod, const int *before);
 
 //tng_stats.c
 void G_RegisterScore(void);
@@ -1934,7 +1936,9 @@ typedef struct gunStats_s
 	int hits;		//Number of hits
 	int headshots;	//Number of headshots
 	int kills;		//Number of kills
-	int damage;		//Damage dealt
+	int damage;		//Damage dealt (raw)
+	int tdamage;	//True damage dealt (health actually removed)
+	int locations[LOC_MAX];	//Hits per location (LOC_*), 0 unused
 } gunStats_t;
 
 typedef struct lt_stats_s
@@ -2024,6 +2028,7 @@ typedef struct
   int deaths;			// deaths
 
   int damage_dealt;		// keep track of damage dealt by player to other players
+  int tdamage_dealt;		// true damage dealt (health actually removed), see use_truedmg
 
   int team;			// team the player is on
   int subteam;
@@ -2069,6 +2074,9 @@ typedef struct
   int hitsTotal;					//Total number of hits
   int streakKills;					//Kills in a row
   int roundStreakKills;				//Kills in a row in that round
+  int assists;						//Assists this match (see Add_Assists)
+  int streakAssists;				//Assists since last death, reset like streakKills
+  int roundAssists;					//Assists this round, reset like roundStreakKills
   int streakHS;						//Headshots in a Row
   int streakKillsHighest;			//Highest kills in a row
   int streakHSHighest;				//Highest headshots in a Row
@@ -2315,6 +2323,10 @@ struct gclient_s
 	int			ff_warning;
 
 	int			radio_num_kills;
+
+	// assist_msg 2: assists held back until this player dies or the round ends
+	int			assist_pending;
+	char		assist_pending_msg[256];
 
 	int			last_damaged_part;
 	char		last_damaged_players[256];
@@ -2873,6 +2885,7 @@ typedef struct
 	int kills;
 	int deaths;
 	int damage_dealt;
+	int tdamage_dealt;
 	int ctf_caps;
 	int shotsTotal;
 	int hitsTotal;
@@ -2891,6 +2904,7 @@ typedef struct
 	int team_kills;
 	int streakKillsHighest;
 	int streakHSHighest;
+	int assists;
 
 }
 gghost_t;
@@ -3132,3 +3146,23 @@ void lc_start_request_function(request_t* request);
 #define CALL_DISCORD_WEBHOOK(msg, type, award) // Do nothing if AQTION_CURL is disabled
 #define CALL_STATS_API(stats) // Do nothing if AQTION_CURL is disabled
 #endif
+
+// tng_stats.c / g_combat.c -- weapon stat slots and true damage
+int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
+qboolean TrueDmg_On(void);		// use_truedmg
+int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
+int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
+
+// g_combat.c -- per-round true damage (round damage summary, assists)
+void RoundDmg_Reset(void);					// round start
+void RoundDmg_ClearSlot(int idx);			// player changed team / slot reused
+int RoundDmg_Get(int att, int vic);			// true damage att did to vic this round
+int RoundDmg_FirstHit(int att, int vic);	// frame (+1) of att's first hit on vic, 0 = never
+void RoundDmg_Bleed(edict_t *ent, int hp);	// Do_Bleeding: hp actually lost this tick
+
+// g_combat.c / p_client.c -- assists
+qboolean RoundDmg_LegHit(int att, int vic);	// att's leg hit on vic is still active (not bandaged)
+void RoundDmg_ClearLegs(int vic);			// vic bandaged: forget who hit the legs
+void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg);
+void Assists_Flush(edict_t *ent);			// print held-back assists (assist_msg 2)
+void Assists_FlushAll(void);				// round end
