@@ -1496,6 +1496,7 @@ void JoinTeam (edict_t * ent, int desired_team, int skip_menuclose)
 	a = (oldTeam == NOTEAM) ? "joined" : "changed to";
 
 	ent->client->resp.team = desired_team;
+	RoundDmg_ClearSlot(ent - g_edicts - 1);
 	s = Info_ValueForKey (ent->client->pers.userinfo, "skin");
 	AssignSkin(ent, s, false);
 	
@@ -1981,6 +1982,7 @@ void ResetScores (qboolean playerScores)
 		ent->client->resp.score = 0;
 		ent->client->resp.kills = 0;
 		ent->client->resp.damage_dealt = 0;
+		ent->client->resp.tdamage_dealt = 0;
 		ent->client->resp.streakHS = 0;
 		ent->client->resp.streakKills = 0;
 		ent->client->resp.roundStreakKills = 0;
@@ -2436,8 +2438,82 @@ void StartRound (void)
 	level.timeoutFrames = 0;
 }
 
+// Per-player round summary: "nick dealt (taken)" for each enemy where real health came off either way,
+// ordered by the first damage exchanged with them (they hit you or you hit them).
+static int rd_viewer;
+
+static int RoundDmg_FirstExchange(int opp)
+{
+	int a = RoundDmg_FirstHit(opp, rd_viewer);	// they hit me
+	int b = RoundDmg_FirstHit(rd_viewer, opp);	// I hit them
+
+	if (!a)
+		return b;
+	if (!b)
+		return a;
+	return min(a, b);
+}
+
+static int RoundDmg_Cmp(const void *a, const void *b)
+{
+	int ia = *(const int *)a, ib = *(const int *)b;
+	int ka = RoundDmg_FirstExchange(ia);
+	int kb = RoundDmg_FirstExchange(ib);
+
+	if (ka != kb)
+		return ka - kb;
+	return ia - ib;		// same frame (e.g. HC/M3): slot order
+}
+
+static void PrintRoundDamage(void)
+{
+	int i, j, k, count;
+	int opp[MAX_CLIENTS];
+	edict_t *ent, *other;
+	char line[512], buf[64];
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		ent = g_edicts + 1 + i;
+		if (!ent->inuse || ent->is_bot)
+			continue;
+		if (ent->client->resp.team == NOTEAM || ent->client->resp.subteam)
+			continue;
+
+		count = 0;
+		for (j = 0; j < game.maxclients; j++)
+		{
+			other = g_edicts + 1 + j;
+			if (!other->inuse || other->client->resp.team == NOTEAM
+				|| other->client->resp.team == ent->client->resp.team
+				|| other->client->resp.subteam)
+				continue;
+			if (!RoundDmg_Get(i, j) && !RoundDmg_Get(j, i))
+				continue;	// no health actually lost either way
+			opp[count++] = j;
+		}
+		if (!count)
+			continue;
+
+		rd_viewer = i;
+		qsort(opp, count, sizeof(opp[0]), RoundDmg_Cmp);
+
+		Q_strncpyz(line, "Round TruDmg:", sizeof(line));
+		for (k = 0; k < count; k++)
+		{
+			j = opp[k];
+			other = g_edicts + 1 + j;
+			Q_snprintf(buf, sizeof(buf), "%s %s %d (%d)", k ? "," : "",
+				other->client->pers.netname, RoundDmg_Get(i, j), RoundDmg_Get(j, i));
+			Q_strncatz(line, buf, sizeof(line));
+		}
+		gi.cprintf(ent, PRINT_HIGH, "%s\n", line);
+	}
+}
+
 static void StartLCA(void)
 {
+	RoundDmg_Reset();
 	during_countdown = false;
 	if ((gameSettings & (GS_WEAPONCHOOSE|GS_ROUNDBASED)))
 		CleanLevel();
@@ -2818,6 +2894,7 @@ int WonGame (int winner)
 		}
 	}
 
+	PrintRoundDamage();
 
 	if (CheckTimelimit())
 		return 1;
@@ -3277,9 +3354,9 @@ int G_PlayerCmp(const void *p1, const void *p2)
     if (a->resp.deaths > b->resp.deaths)
         return 1;
 
-    if (a->resp.damage_dealt > b->resp.damage_dealt)
+    if (Stats_Damage(a) > Stats_Damage(b))
         return -1;
-    if (a->resp.damage_dealt < b->resp.damage_dealt)
+    if (Stats_Damage(a) < Stats_Damage(b))
         return 1;
 
     return (byte *)a - (byte *)b;
@@ -3862,7 +3939,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'S' ) strcat( string, "Score" );
 			else if( field == 'K' ) strcat( string, "Kills" );
 			else if( field == 'D' ) strcat( string, "Deaths" );
-			else if( field == 'I' ) strcat( string, "Damage" );
+			else if( field == 'I' ) strcat( string, TrueDmg_On() ? "TruDmg" : "Damage" );
 			else if( field == 'A' ) strcat( string, "Acc" );
 			else sprintf( string + strlen(string), "%c", sb[ i ] );
 		}
@@ -3958,7 +4035,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 				else if( field == 'S' ) Q_snprintf( buf, sizeof(buf), "%5i", min( 99999, cl->resp.score ) );
 				else if( field == 'K' ) Q_snprintf( buf, sizeof(buf), "%5i", min( 99999, cl->resp.kills) );
 				else if( field == 'D' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, cl->resp.deaths) );
-				else if( field == 'I' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, cl->resp.damage_dealt) );
+				else if( field == 'I' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, Stats_Damage(cl)) );
 				else if( field == 'A' ) Q_snprintf( buf, sizeof(buf), "%3.f", cl->resp.shotsTotal ? (double) cl->resp.hitsTotal * 100.0 / (double) cl->resp.shotsTotal : 0. );
 				else sprintf( buf, "%c", sb[ j ] );
 

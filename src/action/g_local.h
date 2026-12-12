@@ -1936,7 +1936,8 @@ typedef struct gunStats_s
 	int hits;		//Number of hits
 	int headshots;	//Number of headshots
 	int kills;		//Number of kills
-	int damage;		//Damage dealt
+	int damage;		//Damage dealt (raw)
+	int tdamage;	//True damage dealt (health actually removed)
 	int locations[LOC_MAX];	//Hits per location (LOC_*), 0 unused
 } gunStats_t;
 
@@ -2027,6 +2028,7 @@ typedef struct
   int deaths;			// deaths
 
   int damage_dealt;		// keep track of damage dealt by player to other players
+  int tdamage_dealt;		// true damage dealt (health actually removed), see use_truedmg
 
   int team;			// team the player is on
   int subteam;
@@ -2876,6 +2878,7 @@ typedef struct
 	int kills;
 	int deaths;
 	int damage_dealt;
+	int tdamage_dealt;
 	int ctf_caps;
 	int shotsTotal;
 	int hitsTotal;
@@ -3136,6 +3139,15 @@ void lc_start_request_function(request_t* request);
 #define CALL_STATS_API(stats) // Do nothing if AQTION_CURL is disabled
 #endif
 
-// tng_stats.c -- weapon stat slots
+// tng_stats.c / g_combat.c -- weapon stat slots and true damage
 int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
+qboolean TrueDmg_On(void);		// use_truedmg
+int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
+int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
 
+// g_combat.c -- per-round true damage (round damage summary)
+void RoundDmg_Reset(void);					// round start
+void RoundDmg_ClearSlot(int idx);			// player changed team / slot reused
+int RoundDmg_Get(int att, int vic);			// true damage att did to vic this round
+int RoundDmg_FirstHit(int att, int vic);	// frame (+1) of att's first hit on vic, 0 = never
+void RoundDmg_Bleed(edict_t *ent, int hp);	// Do_Bleeding: hp actually lost this tick

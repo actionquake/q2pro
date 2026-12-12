@@ -176,6 +176,17 @@ void Stats_AddHit( edict_t *ent, int gun, int hitPart )
 	}
 }
 
+// Damage figures use_truedmg selects for the scoreboard, sorting and stats logs / API
+int Stats_Damage(const gclient_t *cl)
+{
+	return TrueDmg_On() ? cl->resp.tdamage_dealt : cl->resp.damage_dealt;
+}
+
+int Stats_GunDamage(const gunStats_t *gun)
+{
+	return TrueDmg_On() ? gun->tdamage : gun->damage;
+}
+
 static const char *Stats_GunName(int slot)
 {
 	switch (slot) {
@@ -235,7 +246,7 @@ static void Stats_PrintLocRow(edict_t *targetent, const char *name, const int *l
 	gi.cprintf(targetent, PRINT_HIGH, "%s\n", line);
 }
 
-#define STATS_BAR "\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F"
+#define STATS_BAR "\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F"	// as wide as the weapon table
 
 void Cmd_Stats_f (edict_t *targetent, char *arg)
 {
@@ -294,7 +305,7 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 
 	sprintf(stathead, "\n\x9D\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9E\x9F Statistics for %s \x9D", cl->pers.netname);
 	len = strlen(stathead);
-	for (i = len; i < 55; i++) {
+	for (i = len; i < 61; i++) {
 		stathead[i] = '\x9E';
 	}
 	stathead[i] = 0;
@@ -308,9 +319,9 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 		return;
 	}
 
-	// Per weapon: accuracy, hits/shots, kills, headshots, damage.
+	// Per weapon: accuracy, hits/shots, kills, headshots, raw and true damage.
 	// Number columns are right-aligned to the end of their header.
-	gi.cprintf (targetent, PRINT_HIGH, "%-17s %8s %10s %5s %3s %6s\n", "Weapon", "Accuracy", "Hits/Shots", "Kills", "HS", "Damage");
+	gi.cprintf (targetent, PRINT_HIGH, "%-17s %8s %10s %5s %3s %6s %6s\n", "Weapon", "Accuracy", "Hits/Shots", "Kills", "HS", "Damage", "TruDmg");
 
 	for (i = 0; i < n; i++) {
 		y = rows[i];
@@ -325,14 +336,14 @@ void Cmd_Stats_f (edict_t *targetent, char *arg)
 
 		// kick and grenade bonk: hits only, no accuracy
 		if (Stats_HitsOnly(y)) {
-			gi.cprintf( targetent, PRINT_HIGH, "%-17s %8s %4i %-5s %5s %3s %6i\n",
-				Stats_GunName(y), "", gun->hits, "", kills, hs, gun->damage );
+			gi.cprintf( targetent, PRINT_HIGH, "%-17s %8s %4i %-5s %5s %3s %6i %6i\n",
+				Stats_GunName(y), "", gun->hits, "", kills, hs, gun->damage, gun->tdamage );
 			continue;
 		}
 
 		perc_hit = gun->shots > 0 ? (double)gun->hits * 100.0 / (double)gun->shots : 0.0;
-		gi.cprintf( targetent, PRINT_HIGH, "%-17s %8.2f %4i/%-5i %5s %3s %6i\n",
-			Stats_GunName(y), perc_hit, gun->hits, gun->shots, kills, hs, gun->damage );
+		gi.cprintf( targetent, PRINT_HIGH, "%-17s %8.2f %4i/%-5i %5s %3s %6i %6i\n",
+			Stats_GunName(y), perc_hit, gun->hits, gun->shots, kills, hs, gun->damage, gun->tdamage );
 	}
 
 	// Overall accuracy (shotsTotal/hitsTotal: kick and grenade bonk are not included)
@@ -1477,7 +1488,7 @@ void WriteLogEndMatchStats(gclient_t *cl)
 			shots,
 			accuracy,
 			fpm,
-			cl->resp.damage_dealt,
+			Stats_Damage(cl),
 			cl->resp.deaths,
 			cl->resp.kills,
 			cl->resp.ctf_caps,
@@ -1544,18 +1555,18 @@ void WriteLogEndMatchStats(gclient_t *cl)
 			cl->resp.gunstats[MOD_HG_SPLASH].kills,
 			cl->resp.gunstats[MOD_PUNCH].kills,
 			cl->resp.gunstats[MOD_KICK].kills,
-			cl->resp.gunstats[MOD_MK23].damage,
-			cl->resp.gunstats[MOD_MP5].damage,
-			cl->resp.gunstats[MOD_M4].damage,
-			cl->resp.gunstats[MOD_M3].damage,
-			cl->resp.gunstats[MOD_HC].damage,
-			cl->resp.gunstats[MOD_SNIPER].damage,
-			cl->resp.gunstats[MOD_DUAL].damage,
-			cl->resp.gunstats[MOD_KNIFE].damage,
-			cl->resp.gunstats[MOD_KNIFE_THROWN].damage,
-			cl->resp.gunstats[MOD_HG_SPLASH].damage,
-			cl->resp.gunstats[MOD_PUNCH].damage,
-			cl->resp.gunstats[MOD_KICK].damage,
+			Stats_GunDamage(&cl->resp.gunstats[MOD_MK23]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_MP5]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_M4]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_M3]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_HC]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_SNIPER]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_DUAL]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_KNIFE]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_KNIFE_THROWN]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_HG_SPLASH]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_PUNCH]),
+			Stats_GunDamage(&cl->resp.gunstats[MOD_KICK]),
 			cl->resp.esp_capdefendercount,
 			cl->resp.esp_capstreak,
 			cl->resp.esp_capstreakbest,
@@ -1630,6 +1641,7 @@ void LogEndMatchStats(void)
 			ghlient->resp.kills = ghost->kills;
 			ghlient->resp.deaths = ghost->deaths;
 			ghlient->resp.damage_dealt = ghost->damage_dealt;
+			ghlient->resp.tdamage_dealt = ghost->tdamage_dealt;
 			ghlient->resp.ctf_caps = ghost->ctf_caps;
 			ghlient->resp.ctf_capstreak = ghost->ctf_capstreak;
 			ghlient->resp.team_kills = ghost->team_kills;
