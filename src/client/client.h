@@ -289,6 +289,10 @@ typedef struct {
 
     char        mapname[MAX_QPATH]; // short format - q2dm1, etc
 
+    // round in progress (or the LIGHTS/ACTION countdown running), read
+    // off the mod's own prints - stains are only made inside one
+    bool        sv_round_active;
+
 #if USE_AUTOREPLY
     unsigned    reply_time;
     unsigned    reply_delta;
@@ -593,6 +597,7 @@ extern cvar_t   *cl_changemapcmd;
 extern cvar_t   *cl_beginmapcmd;
 
 extern cvar_t   *cl_gibs;
+extern cvar_t   *cl_stain_gibs;
 extern cvar_t   *cl_flares;
 
 extern cvar_t   *cl_thirdperson;
@@ -857,6 +862,7 @@ void CL_PlayFootstepSfx(int step_id, int entnum, float volume, float attenuation
 void CL_RegisterTEntSounds(void);
 void CL_RegisterTEntModels(void);
 void CL_ParseTEnt(void);
+void CL_StainFromMVDMulticast(const byte *data, size_t len);
 void CL_AddTEnts(void);
 void CL_ClearTEnts(void);
 void CL_InitTEnts(void);

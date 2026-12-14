@@ -215,6 +215,12 @@ void    R_EndRegistration(void);
 void    R_RenderFrame(const refdef_t *fd);
 void    R_LightPoint(const vec3_t origin, vec3_t light);
 
+// Blood on the world around `origin`, `size` a radius in world units. The
+// shade of red is picked by `seed`: Q_rand() for a hit, something steady for
+// a thing that marks every frame. Does nothing unless gl_stainmaps is on.
+void    R_AddStain(const vec3_t origin, float size, uint32_t seed);
+bool    R_StainmapsActive(void);   // is gl_stainmaps on and a buffer live
+
 void    R_ClearColor(void);
 void    R_SetAlpha(float clpha);
 void    R_SetColor(uint32_t color);
