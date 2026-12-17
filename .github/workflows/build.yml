@@ -50,9 +50,33 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# PRs build a quick sanity set (msvc, linux gcc x86_64, linux arm64), plus the
+# plain Mac builds when the PR touches Mac/build files. Everything else runs on
+# push; the turnkey bundles run only for the aqtion branch.
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      mac: ${{ steps.files.outputs.mac }}
+    steps:
+      - id: files
+        run: |
+          if gh pr diff "$PR" -R "$GITHUB_REPOSITORY" --name-only |
+             grep -qE '^(\.ci/(mac/|config_apple|.*darwin)|\.github/workflows/build\.yml|meson|subprojects/)'; then
+            echo mac=true >> "$GITHUB_OUTPUT"
+          else
+            echo mac=false >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+
   mingw:
-    if: github.repository == 'actionquake/q2pro'
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -134,7 +158,7 @@ jobs:
     #runs-on: [self-hosted, x86]
     strategy:
       matrix:
-        cc: [gcc, clang]
+        cc: ${{ github.event_name == 'pull_request' && fromJSON('["gcc"]') || fromJSON('["gcc", "clang"]') }}
     steps:
       - uses: actions/checkout@v6
 
@@ -231,10 +255,8 @@ jobs:
             builddir/gamearm64.so
 
   fedora:
-    # self-hosted: never run code from a fork PR on our own machines. A fork PR gets
-    # no run here until a maintainer pushes the branch to this repo (skipped = passing).
-    if: github.repository == 'actionquake/q2pro' &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    # self-hosted: never on PRs, so fork code never runs on our own machines.
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: [self-hosted, linux, fedora]
     timeout-minutes: 30
     steps:
@@ -270,7 +292,9 @@ jobs:
             builddir/gamex86_64.so
 
   darwin:
-    if: github.repository == 'actionquake/q2pro'
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'actionquake/q2pro' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
@@ -322,8 +346,9 @@ jobs:
     # Serialize the two macos-latest (arm64) jobs: the hosted arm64 pool is
     # capacity-limited, so run the turnkey build first and this one after it.
     # !cancelled() = still run if the turnkey job failed (needs alone would skip it).
-    needs: darwin-arm64-turnkey
-    if: ${{ !cancelled() && github.repository == 'actionquake/q2pro' }}
+    needs: [changes, darwin-arm64-turnkey]
+    if: ${{ !cancelled() && github.repository == 'actionquake/q2pro' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -366,7 +391,7 @@ jobs:
   # @executable_path/../Frameworks/ — player needs zero brew installs.
   # Game data (baseaq/, action/) is expected ALONGSIDE the .app, not inside.
   darwin-arm64-turnkey:
-    if: github.repository == 'actionquake/q2pro'
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -516,7 +541,7 @@ jobs:
   # is independently testable. (A future "lipo into universal" job can
   # combine the two .app bundles.)
   darwin-x86_64-turnkey:
-    if: github.repository == 'actionquake/q2pro'
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
@@ -671,7 +696,7 @@ jobs:
   # The artifact holds ONE file, AQtion-darwin-universal.zip (ditto), so the
   # release step can download it unpacked and attach it without a nested zip.
   darwin-universal-turnkey:
-    if: github.repository == 'actionquake/q2pro'
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     needs: [darwin-arm64-turnkey, darwin-x86_64-turnkey]
     runs-on: macos-15-intel
     timeout-minutes: 15
@@ -733,7 +758,7 @@ jobs:
   # set "linux_runtime" "sniper" so Steam launches the game inside the
   # Sniper container automatically.
   linux-steam-sniper:
-    if: github.repository == 'actionquake/q2pro'
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
