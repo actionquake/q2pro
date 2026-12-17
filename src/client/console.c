@@ -18,6 +18,7 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 // console.c
 
 #include "client.h"
+#include "common/fuzzy.h"
 
 #define CON_TIMES       16
 #define CON_TIMES_MASK  (CON_TIMES - 1)
@@ -79,9 +80,20 @@ typedef struct {
     char *remotePassword;
 
     load_state_t loadstate;
+
+    // Ctrl-R: a bash-like search back through the history, fuzzy
+    struct {
+        bool        active;
+        char        query[MAX_FIELD_TEXT];
+        const char  *matches[HISTORY_SIZE];     // best first
+        int         count, pos;
+        char        *saved;     // the line before it, for a cancel
+    } search;
 } console_t;
 
 static console_t    con;
+
+static const char *Con_SearchMatch(void);
 
 static cvar_t   *con_notifytime;
 static cvar_t   *con_notifylines;
@@ -480,6 +492,7 @@ void Con_Init(void)
     IF_Init(&con.chatPrompt.inputLine, 0, MAX_FIELD_TEXT - 1);
 
     con.prompt.printf = Con_Printf;
+    con.prompt.drawMatches = true;  // Con_DrawMatches
 
     // use default width since no video is initialized yet
     r_config.width = 640;
@@ -494,10 +507,20 @@ void Con_Init(void)
     con.initialized = true;
 }
 
+// The history lives in the game's directory (action/.conhistory); one
+// kept where it used to be, the base game's, is read once to carry over
 void Con_PostInit(void)
 {
     if (con_history->integer > 0) {
-        Prompt_LoadHistory(&con.prompt, COM_HISTORYFILE_NAME);
+        if (!Prompt_LoadHistoryFrom(&con.prompt, COM_HISTORYFILE_NAME, FS_PATH_GAME))
+            Prompt_LoadHistory(&con.prompt, COM_HISTORYFILE_NAME);
+    }
+}
+
+static void Con_SaveHistory(void)
+{
+    if (con_history->integer > 0) {
+        Prompt_SaveHistoryTo(&con.prompt, COM_HISTORYFILE_NAME, con_history->integer, FS_PATH_GAME);
     }
 }
 
@@ -508,9 +531,7 @@ Con_Shutdown
 */
 void Con_Shutdown(void)
 {
-    if (con_history->integer > 0) {
-        Prompt_SaveHistory(&con.prompt, COM_HISTORYFILE_NAME, con_history->integer);
-    }
+    Con_SaveHistory();
     Prompt_Clear(&con.prompt);
 }
 
@@ -804,6 +825,163 @@ Con_DrawSolidConsole
 Draws the console with the solid background
 ================
 */
+/*
+The history search's candidates over the console's last lines, as fzf
+lists them: the best next to the prompt and the rest going up, the
+current one marked, the query's letters picked out in each, and how many
+match under them all.
+*/
+#define CON_SEARCH_ROWS     10
+
+static void Con_DrawSearchLine(int x, int y, const char *s, bool current)
+{
+    const char *t = (*s == '/' || *s == '\\') ? s + 1 : s;
+    int pos[MAX_FIELD_TEXT], n, k = 0;
+
+    n = Fuzzy_Positions(con.search.query, t, pos, q_countof(pos));
+    for (int i = 0; s[i] && x < con.vidWidth - CONCHAR_WIDTH; i++, x += CONCHAR_WIDTH) {
+        bool hit = k < n && pos[k] == i - (int)(t - s);
+        if (hit)
+            k++;
+        R_SetColor(hit ? U32_GREEN : current ? U32_WHITE : MakeColor(192, 192, 192, 255));
+        R_DrawChar(x, y, 0, s[i], con.charsetImage);
+    }
+    R_ClearColor();
+}
+
+static void Con_DrawSearch(int y, int vislines)
+{
+    int rows = min(con.search.count, CON_SEARCH_ROWS);
+    int room = (vislines - CON_PRESTEP) / CONCHAR_HEIGHT - 3;
+    int first, top;
+
+    rows = min(rows, room);
+    if (rows < 0)
+        rows = 0;
+
+    // the window keeps the current one in it
+    first = max(0, con.search.pos - rows + 1);
+
+    // solid over the console's own transparency: its text must not show
+    // through between the candidates
+    R_SetAlpha(1);
+    top = y - (rows + 1) * CONCHAR_HEIGHT;
+    R_DrawFill32(0, top - 2, con.vidWidth, (rows + 1) * CONCHAR_HEIGHT + 2,
+                 MakeColor(0, 0, 0, 255));
+
+    for (int k = 0; k < rows; k++) {
+        int i = first + k;
+        int ry = y - (k + 2) * CONCHAR_HEIGHT;
+
+        if (i == con.search.pos) {
+            R_DrawFill32(0, ry, con.vidWidth, CONCHAR_HEIGHT, MakeColor(64, 64, 64, 224));
+            R_SetColor(U32_YELLOW);
+            R_DrawChar(CONCHAR_WIDTH, ry, 0, '>', con.charsetImage);
+            R_ClearColor();
+        }
+        Con_DrawSearchLine(3 * CONCHAR_WIDTH, ry, con.search.matches[i], i == con.search.pos);
+    }
+
+    // how many match, as fzf counts them
+    char count[32];
+    Q_snprintf(count, sizeof(count), "  %d/%d", con.search.count ? con.search.pos + 1 : 0,
+               con.search.count);
+    R_SetColor(MakeColor(160, 160, 96, 255));
+    R_DrawString(CONCHAR_WIDTH, y - CONCHAR_HEIGHT, 0, MAX_STRING_CHARS, count, con.charsetImage);
+    R_ClearColor();
+}
+
+// A match in its column, the letters a fuzzy query picked out in green
+static void Con_DrawMatchName(int x, int y, const char *s, size_t maxlen,
+                              const char *query, uint32_t color)
+{
+    int pos[MAX_FIELD_TEXT], n = 0, k = 0;
+
+    if (query)
+        n = Fuzzy_Positions(query, s, pos, q_countof(pos));
+
+    for (int i = 0; s[i] && i < maxlen; i++, x += CONCHAR_WIDTH) {
+        bool hit = k < n && pos[k] == i;
+        if (hit)
+            k++;
+        R_SetColor(hit ? U32_GREEN : color);
+        R_DrawChar(x, y, 0, s[i], con.charsetImage);
+    }
+    R_ClearColor();
+}
+
+/*
+The completion's matches above the input line, in the columns
+Prompt_ShowMatches would print them in, for as long as TAB and the
+arrows are stepping through them (Prompt_CycleLive): the one on the line
+marked like the search's current candidate, and its place in the list
+under them. A list taller than the console shows the rows around it.
+*/
+static void Con_DrawMatches(int y, int vislines)
+{
+    const commandPrompt_t *p = &con.prompt;
+    size_t colwidths[MAX_MATCH_COLS];
+    int numCols, numLines, rows, first, room, top;
+    int i, j, k, x;
+
+    if (!Prompt_CycleLive(p))
+        return;
+
+    numCols = Prompt_LayoutMatches(p, p->cycle, p->cycleCount, colwidths, &numLines);
+
+    room = (vislines - CON_PRESTEP) / CONCHAR_HEIGHT - 3;
+    rows = min(numLines, room);
+    if (rows < 1)
+        return;
+
+    // the window keeps the chosen one in it
+    first = 0;
+    if (numLines > rows) {
+        int sel = p->cycleIndex < 0 ? 0 : p->cycleIndex % numLines;
+        first = Q_clip(sel - rows / 2, 0, numLines - rows);
+    }
+
+    // solid over the console's own transparency, as the search list is
+    R_SetAlpha(1);
+    top = y - (rows + 1) * CONCHAR_HEIGHT;
+    R_DrawFill32(0, top - 2, con.vidWidth, (rows + 1) * CONCHAR_HEIGHT + 2,
+                 MakeColor(0, 0, 0, 255));
+
+    x = CONCHAR_WIDTH;
+    for (j = 0; j < numCols; j++) {
+        int cw = colwidths[j] * CONCHAR_WIDTH;
+
+        for (i = 0; i < rows; i++) {
+            k = j * numLines + first + i;
+            if (k >= p->cycleCount)
+                break;
+
+            int ry = top + i * CONCHAR_HEIGHT;
+            bool sel = k == p->cycleIndex;
+
+            if (sel)
+                R_DrawFill32(x - CONCHAR_WIDTH / 2, ry, cw - CONCHAR_WIDTH, CONCHAR_HEIGHT,
+                             MakeColor(64, 64, 64, 224));
+            // a macro's mark, in the column's first cell as it is printed
+            if (p->cycleKinds[k] == MATCH_MACRO) {
+                R_SetColor(MakeColor(144, 144, 144, 255));
+                R_DrawChar(x, ry, 0, '$', con.charsetImage);
+            }
+            Con_DrawMatchName(x + CONCHAR_WIDTH, ry, p->cycle[k], colwidths[j] - 1, p->cycleQuery,
+                              sel ? U32_YELLOW : MakeColor(192, 192, 192, 255));
+        }
+        x += cw;
+    }
+    R_ClearColor();
+
+    // where in the list the chosen one is, as the search counts
+    char count[32];
+    Q_snprintf(count, sizeof(count), "  %d/%d", p->cycleIndex + 1, p->cycleCount);
+    R_SetColor(MakeColor(160, 160, 96, 255));
+    R_DrawString(CONCHAR_WIDTH, y - CONCHAR_HEIGHT, 0, MAX_STRING_CHARS, count, con.charsetImage);
+    R_ClearColor();
+}
+
 static void Con_DrawSolidConsole(void)
 {
     int             i, x, y;
@@ -952,15 +1130,30 @@ static void Con_DrawSolidConsole(void)
     if (cls.key_dest & KEY_CONSOLE) {
         y = vislines - CON_PRESTEP + CONCHAR_HEIGHT;
 
+        if (con.search.active)
+            Con_DrawSearch(y, vislines);
+        else
+            Con_DrawMatches(y, vislines);
+
         // draw command prompt
         i = con.mode == CON_REMOTE ? '#' : 17;
         R_SetColor(U32_YELLOW);
         R_DrawChar(CONCHAR_WIDTH, y, 0, i, con.charsetImage);
         R_ClearColor();
 
-        // draw input line
-        x = IF_Draw(&con.prompt.inputLine, 2 * CONCHAR_WIDTH, y,
-                    UI_DRAWCURSOR, con.charsetImage);
+        // draw input line, or the history search in its place
+        if (con.search.active) {
+            const char *m = Con_SearchMatch();
+            Q_snprintf(buffer, sizeof(buffer), "(%sfuzzy-search)`%s': ",
+                       m ? "" : "failed ", con.search.query);
+            x = R_DrawString(2 * CONCHAR_WIDTH, y, UI_ALTCOLOR, MAX_STRING_CHARS,
+                             buffer, con.charsetImage);
+            if (m)
+                x = R_DrawString(x, y, 0, con.linewidth, m, con.charsetImage);
+        } else {
+            x = IF_Draw(&con.prompt.inputLine, 2 * CONCHAR_WIDTH, y,
+                        UI_DRAWCURSOR, con.charsetImage);
+        }
     }
 
 #define APP_VERSION APPLICATION " " VERSION
@@ -1085,6 +1278,9 @@ static void Con_Action(void)
         return;
     }
 
+    // every line kept as it is entered: a crash loses none of them
+    Con_SaveHistory();
+
     // backslash text are commands, else chat
     int backslash = cmd[0] == '\\' || cmd[0] == '/';
 
@@ -1200,6 +1396,119 @@ static void Con_SearchDown(void)
 
 /*
 ====================
+History search
+
+Ctrl-R opens it with what the line holds as the query; typing narrows it,
+Backspace widens it. The matches are the history's lines the query fuzzy
+matches, best first and the newest among equals, listed over the console
+best nearest the prompt: Up, Ctrl-R or Ctrl-P go up the list, Down,
+Ctrl-S or Ctrl-N back, the page keys and the wheel a page at a time.
+Enter runs the match, Escape or Ctrl-G puts the line back as it was, and
+any other key (Left, Right, Home, End, Tab ...) takes the match into the
+line to edit.
+====================
+*/
+
+static void Con_SearchUpdate(void)
+{
+    con.search.count = Prompt_FuzzyHistory(&con.prompt, con.search.query,
+                                           con.search.matches, HISTORY_SIZE);
+    con.search.pos = 0;
+}
+
+static const char *Con_SearchMatch(void)
+{
+    return con.search.pos < con.search.count ? con.search.matches[con.search.pos] : NULL;
+}
+
+static void Con_SearchStart(void)
+{
+    const char *s = con.prompt.inputLine.text;
+
+    con.search.active = true;
+    con.search.saved = Z_CopyString(s);
+    if (*s == '/' || *s == '\\')
+        s++;
+    Q_strlcpy(con.search.query, s, sizeof(con.search.query));
+    Con_SearchUpdate();
+}
+
+static void Con_SearchEnd(bool accept)
+{
+    const char *m = Con_SearchMatch();
+
+    if (accept && m)
+        IF_Replace(&con.prompt.inputLine, m);
+    else if (!accept)
+        IF_Replace(&con.prompt.inputLine, con.search.saved);
+    Z_Freep(&con.search.saved);
+    con.search.active = false;
+    Prompt_ClearState(&con.prompt);
+}
+
+// Escape while searching: back to the line, the console stays
+bool Con_SearchCancel(void)
+{
+    if (!con.search.active)
+        return false;
+    Con_SearchEnd(false);
+    return true;
+}
+
+// a key while searching; false when it ends the search and goes on as usual
+static bool Con_SearchKey(int key)
+{
+    bool ctrl = Key_IsDown(K_CTRL);
+
+    // through the list as fzf goes: it is drawn best next to the prompt
+    // and going up, so up (or Ctrl-R) is the next match, down the last
+    if ((key == 'r' && ctrl) || (key == 'p' && ctrl) ||
+        key == K_UPARROW || key == K_KP_UPARROW) {
+        if (con.search.pos + 1 < con.search.count)
+            con.search.pos++;
+        return true;
+    }
+    if ((key == 's' && ctrl) || (key == 'n' && ctrl) ||
+        key == K_DOWNARROW || key == K_KP_DOWNARROW) {
+        if (con.search.pos > 0)
+            con.search.pos--;
+        return true;
+    }
+    if (key == K_PGUP || key == K_KP_PGUP || key == K_MWHEELUP) {
+        con.search.pos = min(con.search.pos + CON_SEARCH_ROWS, max(con.search.count - 1, 0));
+        return true;
+    }
+    if (key == K_PGDN || key == K_KP_PGDN || key == K_MWHEELDOWN) {
+        con.search.pos = max(con.search.pos - CON_SEARCH_ROWS, 0);
+        return true;
+    }
+    if (key == 'g' && ctrl) {
+        Con_SearchEnd(false);
+        return true;
+    }
+    if (key == 'c' && ctrl && !Key_IsDown(K_SHIFT)) {
+        Con_SearchEnd(false);
+        return false;   // and the line goes, below
+    }
+    if (key == K_BACKSPACE) {
+        size_t len = strlen(con.search.query);
+        if (len) {
+            con.search.query[len - 1] = 0;
+            Con_SearchUpdate();
+        }
+        return true;
+    }
+    // the modifiers themselves, and letters (they come as characters)
+    if (key == K_SHIFT || key == K_CTRL || key == K_ALT ||
+        (key >= 32 && key < 127 && !ctrl && !Key_IsDown(K_ALT)))
+        return true;
+
+    Con_SearchEnd(true);
+    return false;
+}
+
+/*
+====================
 Key_Console
 
 Interactive line editing and console scrollback
@@ -1207,6 +1516,16 @@ Interactive line editing and console scrollback
 */
 void Key_Console(int key)
 {
+    if (con.search.active) {
+        if (key == K_ENTER || key == K_KP_ENTER) {
+            Con_SearchEnd(true);
+            Con_Action();
+            goto scroll;
+        }
+        if (Con_SearchKey(key))
+            return;
+    }
+
     if (key == 'l' && Key_IsDown(K_CTRL)) {
         Con_Clear_f();
         return;
@@ -1215,6 +1534,17 @@ void Key_Console(int key)
     if (key == 'd' && Key_IsDown(K_CTRL)) {
         con.mode = CON_DEFAULT;
         return;
+    }
+
+    // Ctrl-C drops the line, as a shell does: shown with ^C, not kept in
+    // the history, a fresh prompt; Ctrl-Shift-C copies it as before
+    if (key == 'c' && Key_IsDown(K_CTRL) && !Key_IsDown(K_SHIFT)) {
+        Con_Printf("]%s^C\n", con.prompt.inputLine.text);
+        IF_Clear(&con.prompt.inputLine);
+        Prompt_ClearState(&con.prompt);
+        con.prompt.historyLineNum = con.prompt.inputLineNum;
+        Con_InteractiveMode();
+        goto scroll;
     }
 
     if (key == K_ENTER || key == K_KP_ENTER) {
@@ -1237,12 +1567,15 @@ void Key_Console(int key)
     if (key == K_TAB) {
         if (con_timestamps->integer)
             Con_CheckResize();
+        // Shift-TAB steps back through the matches; TAB steps on itself
+        if (Key_IsDown(K_SHIFT) && Prompt_CycleMatches(&con.prompt, -1, false))
+            goto scroll;
         Prompt_CompleteCommand(&con.prompt, true);
         goto scroll;
     }
 
     if (key == 'r' && Key_IsDown(K_CTRL)) {
-        Prompt_CompleteHistory(&con.prompt, false);
+        Con_SearchStart();
         goto scroll;
     }
 
@@ -1259,6 +1592,15 @@ void Key_Console(int key)
     if (key == K_DOWNARROW && Key_IsDown(K_CTRL)) {
         Con_SearchDown();
         return;
+    }
+
+    // the arrows walk the completion matches while they are up:
+    // up and down by one, left and right by a column
+    if (key == K_UPARROW || key == K_DOWNARROW || key == K_LEFTARROW || key == K_RIGHTARROW) {
+        if (Prompt_CycleMatches(&con.prompt,
+                                (key == K_UPARROW || key == K_LEFTARROW) ? -1 : 1,
+                                key == K_LEFTARROW || key == K_RIGHTARROW))
+            goto scroll;
     }
 
     if (key == K_UPARROW || (key == 'p' && Key_IsDown(K_CTRL))) {
@@ -1317,6 +1659,16 @@ scroll:
 
 void Char_Console(int key)
 {
+    if (con.search.active) {
+        size_t len = strlen(con.search.query);
+        if (Q_isprint(key) && len < sizeof(con.search.query) - 1) {
+            con.search.query[len] = key;
+            con.search.query[len + 1] = 0;
+            Con_SearchUpdate();
+        }
+        return;
+    }
+
     if (IF_CharEvent(&con.prompt.inputLine, key)) {
         Con_InteractiveMode();
     }

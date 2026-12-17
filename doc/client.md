@@ -69,6 +69,7 @@
     - [con\_timestampsformat](#con_timestampsformat)
     - [con\_timestampscolor](#con_timestampscolor)
     - [con\_auto\_chat](#con_auto_chat)
+    - [Console keys](#console-keys)
   - [Game Screen](#game-screen)
     - [scr\_draw2d](#scr_draw2d)
     - [scr\_showturtle](#scr_showturtle)
@@ -686,9 +687,10 @@ Number of the last console lines displayed in the notification area in
 game. Default value is 4.
 
 ### con\_history  
-Specifies how many lines to save into console history file before
-exiting Q2PRO, to be reloaded on next startup. Maximum number of history
-lines is 128. Default value is 0.
+Specifies how many lines to keep in the console history file, to be
+reloaded on next startup. The file is ‘.conhistory’ in the game directory,
+and is written after every command. Maximum number of history lines is
+1024. Default value is 1024. Setting this to 0 disables saving.
 
 ### con\_scroll  
 Controls automatic scrolling of console text when some event occurs.
@@ -718,6 +720,44 @@ are handled while in game. Default value is 0.
 -   1 — forward as chat
 
 -   2 — forward as team chat
+
+### Console keys  
+TAB completes commands, variables, aliases and macros at the start of the
+line, and arguments of commands that support it. When several names match,
+they are listed above the line. Press TAB again (or Shift-TAB) to step
+through them, or use the arrow keys: up and down move by one, left and
+right by a column. Typing anything starts over.
+
+If no name starts with the text, names containing its letters in the same
+order are listed instead, best match first. For example, ‘clfs’ finds
+‘cl\_footsteps’.
+
+Macros are marked with a ‘$’ in the list. Names after a ‘$’ or ‘${’ are
+completed too, from variables and macros. Entering the name of a macro
+prints its value.
+
+Ctrl-R searches the history. Lines containing the typed letters in the
+same order are listed above the line, the best match at the bottom.
+
+| Key | Action |
+| --- | --- |
+| Up, Ctrl-R, Ctrl-P | next match |
+| Down, Ctrl-S, Ctrl-N | previous match |
+| PgUp, PgDn | move by a page |
+| Enter | run the match |
+| Left, Right, Home, End, TAB | edit the match |
+| Escape, Ctrl-G | cancel the search |
+
+Editing keys work as in a shell:
+
+| Key | Action |
+| --- | --- |
+| Ctrl-C | drop the line and start a new one; it is not kept in the history |
+| Ctrl-Shift-C | copy the line to the clipboard |
+| Ctrl-U, Ctrl-K | cut to the start or the end of the line |
+| Ctrl-W, Alt-Backspace | cut the word before the cursor |
+| Alt-D | cut the word after the cursor |
+| Ctrl-Y | paste what was cut last |
 
 ## Game Screen
 
@@ -1589,6 +1629,10 @@ ascending.
 -   4 — sort by map
 
 -   5 — sort by POV
+
+Typing in the demo browser filters the list: only directories and demos
+whose names contain the typed letters in the same order are shown, best
+match first. Backspace removes the last letter, Escape clears the filter.
 
 ### ui\_listalldemos  
 List all demos, including demos in packs and demos in base directories.
