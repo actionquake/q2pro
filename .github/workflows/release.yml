@@ -39,6 +39,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-lin-clang-x86_64
           skip_unpack: true
 
@@ -46,6 +47,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-lin-gcc-x86_64
           skip_unpack: true
       
@@ -53,6 +55,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-lin-arm64
           skip_unpack: true
 
@@ -67,6 +70,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-msvc-x64
           skip_unpack: true
 
@@ -81,6 +85,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-mingw-x86_64
           skip_unpack: true
           
@@ -88,6 +93,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-darwin-x86_64
           skip_unpack: true
 
@@ -95,6 +101,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-darwin-arm64
           skip_unpack: true
 
@@ -102,6 +109,7 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-fedora-x86_64
           skip_unpack: true
 
@@ -114,12 +122,14 @@ jobs:
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: AQtion-darwin-universal
 
       - name: Download Linux Steam (Sniper) build artifacts
         uses: dawidd6/action-download-artifact@268677152d06ba59fcec7a7f0b5d961b6ccd7e1e # v2
         with:
           workflow: build.yml
+          branch: aqtion
           name: q2pro-linux-x86_64-steam-sniper
           skip_unpack: true
 
