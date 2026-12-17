@@ -609,23 +609,16 @@ static void Parse_Banner(menuFrameWork_t *menu)
     }
 }
 
-static bool Parse_File(const char *path, int depth)
+static bool Parse_File(const char *path, int depth);
+
+// One script in a writable buffer, which this takes apart: a file's, or
+// one of the menus built into the client (UI_LoadStainmaps)
+static void Parse_Script(char *data, int depth)
 {
-    char *raw, *data, *p, *cmd;
+    char *p, *cmd;
     int argc;
     menuFrameWork_t *menu = NULL;
-    int ret;
 
-    ret = FS_LoadFile(path, (void **)&raw);
-    if (!raw) {
-        if (ret != Q_ERR(ENOENT) || depth) {
-            Com_WPrintf("Couldn't %s %s: %s\n", depth ? "include" : "load",
-                        path, Q_ErrorString(ret));
-        }
-        return false;
-    }
-
-    data = raw;
     COM_Compress(data);
 
     while (*data) {
@@ -753,17 +746,91 @@ static bool Parse_File(const char *path, int depth)
         data = p + 1;
     }
 
-    FS_FreeFile(raw);
-
     if (menu) {
         Com_WPrintf("Menu entry without 'end' terminator\n");
         menu->free(menu);
     }
+}
 
+static bool Parse_File(const char *path, int depth)
+{
+    char *raw;
+    int ret;
+
+    ret = FS_LoadFile(path, (void **)&raw);
+    if (!raw) {
+        if (ret != Q_ERR(ENOENT) || depth) {
+            Com_WPrintf("Couldn't %s %s: %s\n", depth ? "include" : "load",
+                        path, Q_ErrorString(ret));
+        }
+        return false;
+    }
+
+    Parse_Script(raw, depth);
+    FS_FreeFile(raw);
     return true;
+}
+
+/*
+==============================================================================
+
+STAINMAPS
+
+The stainmaps' settings, in a menu built into the client: the menu file
+comes with the game's data (AQtion's q2pro.menu is in its pak), which this
+client does not ship. Its line is appended to the game's settings menu
+(AQtion's "settings", q2pro's "options").
+
+==============================================================================
+*/
+
+// Stainmaps: blood burned into the lightmap
+static const char ui_menu_stains[] =
+    "begin stains\n"
+    "title Stainmaps\n"
+    "toggle \"stainmaps\" gl_stainmaps\n"
+    "toggle \"bloodstains from gibs\" cl_stain_gibs\n"
+    "blank\n"
+    "range \"mark reach\" gl_stain_scale 1 10 0.5\n"
+    "end\n";
+
+static void Parse_Builtin(const char *script)
+{
+    char *s = UI_CopyString(script);
+
+    Parse_Script(s, 0);
+    Z_Free(s);
+}
+
+static void UI_LoadStainmaps(void)
+{
+    menuFrameWork_t *menu;
+
+    Parse_Builtin(ui_menu_stains);
+
+    // and its line in the game's settings, once
+    menu = UI_FindMenu("settings");
+    if (!menu)
+        menu = UI_FindMenu("options");
+    if (!menu)
+        return;
+    for (int i = 0; i < menu->nitems; i++) {
+        menuCommon_t *item = menu->items[i];
+        if (item->type == MTYPE_ACTION && item->name && !strcmp(item->name, "Stainmaps"))
+            return;
+    }
+
+    menuAction_t *a = UI_Mallocz(sizeof(*a));
+    a->generic.type = MTYPE_ACTION;
+    a->generic.name = UI_CopyString("Stainmaps");
+    a->generic.activate = Activate;
+    a->generic.uiFlags = UI_CENTER;
+    a->cmd = UI_CopyString("pushmenu stains");
+    Menu_AddItem(menu, a);
 }
 
 void UI_LoadScript(void)
 {
     Parse_File("q2pro.menu", 0);
+    UI_LoadStainmaps();
 }

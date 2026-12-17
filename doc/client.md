@@ -13,6 +13,7 @@
     - [r\_maxfps](#r_maxfps)
     - [cl\_maxfps](#cl_maxfps)
     - [cl\_gibs](#cl_gibs)
+    - [cl\_stain\_gibs](#cl_stain_gibs)
     - [cl\_gun](#cl_gun)
     - [cl\_footsteps](#cl_footsteps)
     - [cl\_updaterate](#cl_updaterate)
@@ -135,6 +136,8 @@
     - [gl\_partstyle](#gl_partstyle)
     - [gl\_partshape](#gl_partshape)
     - [gl\_celshading](#gl_celshading)
+    - [gl\_stainmaps](#gl_stainmaps)
+    - [gl\_stain\_scale](#gl_stain_scale)
     - [gl\_dotshading](#gl_dotshading)
     - [gl\_saturation](#gl_saturation)
     - [gl\_invert](#gl_invert)
@@ -257,6 +260,7 @@
   - [Miscellaneous](#miscellaneous-1)
     - [vid\_restart](#vid_restart)
     - [fs\_restart](#fs_restart)
+    - [stain \<radius\>](#stain-radius)
     - [r\_reload](#r_reload)
     - [passive](#passive)
     - [serverstatus \[address\]](#serverstatus-address)
@@ -392,6 +396,12 @@ is 60.
 Controls rendering of entities with ‘EF\_GIB’ flag set. When using Q2PRO
 protocol, disabling this saves some bandwidth since the server stops
 sending these entities at all. Default value is 1 (enabled).
+
+### cl\_stain\_gibs  
+Makes gibs leave bloodstains: each one marks the surfaces it strikes, and
+the burst of blood where a body comes apart leaves a large splat. Blood
+from ordinary hits is not affected. Requires ‘gl\_stainmaps’ to be
+enabled. Default value is 1 (enabled).
 
 ### cl\_gun  
 Controls rendering of the player’s own gun model. When using R1Q2 or
@@ -1144,6 +1154,18 @@ Specifies shape of particles. Default value is 0.
 Enables drawing black contour lines around 3D models (aka ‘celshading’).
 Value of this variable specifies thickness of the lines drawn. Default
 value is 0 (celshading disabled).
+
+### gl\_stainmaps  
+Enables bloodstains on the map. Blood from hits on players is burned into
+the lightmap of nearby surfaces, each stain in a random shade of red, and
+stays until the map changes. During live play only blood spilled while a
+round is in progress leaves stains. Disabling this removes all stains.
+Can also be changed from the Stainmaps menu under settings. Default value
+is 0 (disabled).
+
+### gl\_stain\_scale  
+Multiplier for the reach of bloodstains, from 0.1 to 10. Affects only
+stains made after the change. Default value is 5.
 
 ### gl\_dotshading  
 Enables dotshading effect when drawing 3D models, which helps them look
@@ -2179,6 +2201,11 @@ subsystem. Rarely needed.
 ### fs\_restart  
 Flush all media registered by the client (textures, models, sounds,
 etc), restart the file system and reload the current level.
+
+### stain \<radius\>  
+Leaves a bloodstain on the surfaces around the camera. *radius* is in
+world units and is multiplied by ‘gl\_stain\_scale’. Requires
+‘gl\_stainmaps’ to be enabled. Useful for testing.
 
 ### r\_reload  
 Flush and reload all media registered by the renderer (textures and

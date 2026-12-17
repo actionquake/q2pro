@@ -90,6 +90,12 @@ cl_gibs::
     protocol, disabling this saves some bandwidth since the server stops
     sending these entities at all. Default value is 1 (enabled).
 
+cl_stain_gibs::
+    Makes gibs leave bloodstains: each one marks the surfaces it strikes, and
+    the burst of blood where a body comes apart leaves a large splat. Blood
+    from ordinary hits is not affected. Requires ‘gl_stainmaps’ to be enabled.
+    Default value is 1 (enabled).
+
 cl_flares::
     Controls rendering of entities with ‘RF_FLARE’ flag set. When using Q2PRO
     protocol, disabling this saves some bandwidth since the server stops
@@ -810,6 +816,18 @@ gl_celshading::
     Enables drawing black contour lines around 3D models (aka ‘celshading’).
     Value of this variable specifies thickness of the lines drawn. Default
     value is 0 (celshading disabled).
+
+gl_stainmaps::
+    Enables bloodstains on the map. Blood from hits on players is burned into
+    the lightmap of nearby surfaces, each stain in a random shade of red, and
+    stays until the map changes. During live play only blood spilled while a
+    round is in progress leaves stains. Disabling this removes all stains.
+    Can also be changed from the Stainmaps menu under settings. Default value
+    is 0 (disabled).
+
+gl_stain_scale::
+    Multiplier for the reach of bloodstains, from 0.1 to 10. Affects only
+    stains made after the change. Default value is 5.
 
 gl_dotshading::
     Enables dotshading effect when drawing 3D models, which helps them look
@@ -1717,6 +1735,11 @@ vid_restart::
 fs_restart::
     Flush all media registered by the client (textures, models, sounds, etc),
     restart the file system and reload the current level.
+
+stain <radius>::
+    Leaves a bloodstain on the surfaces around the camera. _radius_ is in world
+    units and is multiplied by ‘gl_stain_scale’. Requires ‘gl_stainmaps’ to be
+    enabled. Useful for testing.
 
 r_reload::
     Flush and reload all media registered by the renderer (textures and models).
