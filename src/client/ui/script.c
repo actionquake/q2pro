@@ -100,7 +100,12 @@ static void long_args_hack(menuSpinControl_t *s, int argc)
     for (i = 0; i < argc; i++) {
         char *tok = Cmd_Argv(cmd_optind + i);
         if (*tok == '$') {
+            // The line arrives unexpanded (see Parse_File), so both the
+            // plain "$name" and the escaped "$$name" the stock menu uses
+            // expand here, unbounded; "$$$name" is a literal "$name".
             tok++;
+            if (*tok == '$')
+                tok++;
             if (*tok == '$')
                 add_string(s, tok);
             else
@@ -660,8 +665,15 @@ static bool Parse_File(const char *path, int depth)
                 } else if (!strcmp(cmd, "style")) {
                     Parse_Style(menu);
                 } else if (!strcmp(cmd, "values")) {
+                    Cmd_TokenizeString(data, false);
                     Parse_Spin(menu, MTYPE_SPINCONTROL);
                 } else if (!strcmp(cmd, "strings")) {
+                    // Tokenized again without macro expansion: expanding
+                    // "$com_maplist" into the line caps it at
+                    // MAX_STRING_CHARS, and the map list was silently cut
+                    // to its first ~100 names. Parse_Spin expands the
+                    // macros itself, with no limit.
+                    Cmd_TokenizeString(data, false);
                     Parse_Spin(menu, MTYPE_STRINGS);
                 } else if (!strcmp(cmd, "pairs")) {
                     Parse_Pairs(menu);
