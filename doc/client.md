@@ -166,6 +166,7 @@
   - [Downloads](#downloads)
     - [allow\_download](#allow_download)
     - [allow\_download\_maps](#allow_download_maps)
+    - [cl\_map\_override](#cl_map_override)
     - [allow\_download\_models](#allow_download_models)
     - [allow\_download\_sounds](#allow_download_sounds)
     - [allow\_download\_pics](#allow_download_pics)
@@ -1378,6 +1379,20 @@ Default value is 1.
 
 ### allow\_download\_maps  
 Enables automatic downloading of maps. Default value is 1.
+
+### cl\_map\_override  
+What to do when a map the client has differs from the server’s version
+(their checksums disagree). The server’s version can be downloaded into
+‘override/’ under the game directory and played on. The local file is left
+alone, and is still used for local games and for servers that run it.
+Requires ‘allow\_download\_maps’. Default value is 0.
+
+-   -1 — never: the mismatch is reported and the connection dropped
+
+-   0 — ask in the console: ‘yes’ downloads the server’s version, ‘no’
+    disconnects
+
+-   1 — download the server’s version without asking
 
 ### allow\_download\_models  
 Enables automatic downloading of non-player models, sprites and skins.

@@ -220,12 +220,32 @@ Registers main BSP file and inline models
 void CL_RegisterBspModels(void)
 {
     char *name = cl.configstrings[cl.csr.models + 1];
+    unsigned checksum;
     int i, ret;
 
     if (!name[0]) {
         Com_Error(ERR_DROP, "%s: no map set", __func__);
     }
     ret = BSP_Load(name, &cl.bsp);
+    checksum = Q_atoi(cl.configstrings[cl.csr.mapchecksum]);
+
+    // ours is missing or another version: the server's, if an earlier
+    // fetch left it in override/ (cl_map_override)
+    if (cl_map_override->integer >= 0 && (!cl.bsp || cl.bsp->checksum != checksum)) {
+        char path[MAX_QPATH + 16];
+        bsp_t *bsp;
+
+        Q_concat(path, sizeof(path), "override/", name);
+        BSP_Load(path, &bsp);
+        if (bsp && bsp->checksum == checksum) {
+            Com_Printf("Using %s\n", path);
+            BSP_Free(cl.bsp);
+            cl.bsp = bsp;
+        } else {
+            BSP_Free(bsp);
+        }
+    }
+
     if (cl.bsp == NULL) {
         if (allow_download->integer < 1 || allow_download_maps->integer < 1)
             Com_Error(ERR_DROP, "Couldn't load %s: %s\n\nCheck your allow_download settings; to auto-download, these should be set to 1:\nallow_download %i\nallow_download_maps %i", name, BSP_ErrorString(ret), (int)allow_download->value, (int)allow_download_maps->value);
@@ -233,10 +253,10 @@ void CL_RegisterBspModels(void)
             Com_Error(ERR_DROP, "Couldn't load %s: %s", name, BSP_ErrorString(ret));
     }
 
-    if (cl.bsp->checksum != Q_atoi(cl.configstrings[cl.csr.mapchecksum])) {
+    if (cl.bsp->checksum != checksum) {
         if (cls.demo.playback) {
             Com_WPrintf("Local map version differs from demo: %i != %s\n",
-                cl.bsp->checksum, cl.configstrings[CS_MAPCHECKSUM]);
+                cl.bsp->checksum, cl.configstrings[cl.csr.mapchecksum]);
         } else {
             if (CL_MapRetryAttempted()) {
                 // We already tried to re-download, still wrong - server issue
@@ -245,11 +265,11 @@ void CL_RegisterBspModels(void)
                     "Local:  %i\n"
                     "Server: %s\n"
                     "Map: %s\n\n"
-                    "Client attempted re-download but checksum still mismatched.\n"
-                    "Server is running a different map version than available for download.\n"
-                    "Contact server admin to update map files.\n",
+                    "The copy fetched still differs: the server's own downloads (UDP), or\n"
+                    "an HTTP server of its own, must hold the version it runs. Contact the\n"
+                    "server admin.\n",
                     cl.bsp->checksum,
-                    cl.configstrings[CS_MAPCHECKSUM],
+                    cl.configstrings[cl.csr.mapchecksum],
                     cl.bsp->name);
             } else {
                 // First attempt, suggest manual fix
@@ -258,9 +278,10 @@ void CL_RegisterBspModels(void)
                     "Local:  %i\n"
                     "Server: %s\n"
                     "Map: %s\n\n"
-                    "To fix: Delete local map and reconnect to re-download.\n",
+                    "To fix: set cl_map_override 1 (with allow_download_maps 1) to play on\n"
+                    "the server's version, fetched into override/; or delete the local map.\n",
                     cl.bsp->checksum,
-                    cl.configstrings[CS_MAPCHECKSUM],
+                    cl.configstrings[cl.csr.mapchecksum],
                     cl.bsp->name);
             }
         }
@@ -385,7 +406,8 @@ void CL_PrepRefresh(void)
         return;     // no map loaded
 
     // register models, pics, and skins
-    R_BeginRegistration(cl.mapname);
+    // by the file in use, which may be the server's version in override/
+    R_BeginRegistration(cl.bsp ? cl.bsp->name : va("maps/%s.bsp", cl.mapname));
 
     CL_LoadState(LOAD_MODELS);
 
