@@ -3701,6 +3701,12 @@ STAT_BOT_CHECK();
 	else if (auto_join->value == 2 && teamplay->value)
 		JoinTeamAutobalance(ent);
 
+	// use_ghosts 2: give a returning player their stats back. Done here and
+	// not in ClientConnect: the name is only known after ClientUserinfoChanged
+	// above, and the resp memset at the top would wipe a restore done earlier.
+	if (!ent->is_bot && use_ghosts->value == 2 && Ghost_Exist(ent))
+		Cmd_Ghost_f(ent);
+
 
 	if (!level.intermission_framenum) {
 		if (!teamplay->value && ent->solid == SOLID_NOT) {
@@ -4013,20 +4019,12 @@ qboolean ClientConnect(edict_t * ent, char *userinfo)
 	//guarantee a client is actually making it all the way into the game.
 	//ent->client->pers.connected = true;
 
-	qboolean is_bot = false;
 	#ifndef NO_BOTS
 	if(bot_chat->value)
 		BOTLIB_Chat(ent, CHAT_WELCOME);
-
-	if (IS_BOT(ent))
-		is_bot = true;
 	#endif
 
-	if (!is_bot && use_ghosts->value == 2) {
-		if (Ghost_Exist(ent)) {
-			Cmd_Ghost_f(ent);
-		}
-	}
+	// use_ghosts 2 restores in ClientBeginDeathmatch
 
 	return true;
 }
@@ -4059,6 +4057,11 @@ void ClientDisconnect(edict_t * ent)
 		sprintf(tempmsg, "The captain of %s (%s) disconnected, the other team wins by default!", teams[ent->client->resp.team].name, ent->client->pers.netname);
 		CenterPrintAll(tempmsg);
 	}
+
+	// before the team is cleared below, so the ghost remembers it and a
+	// restore puts the player back on their team
+	if( use_ghosts->value )
+		CreateGhost( ent );
 
 	MM_LeftTeam( ent );
 	if (esp->value)		
@@ -4093,8 +4096,6 @@ void ClientDisconnect(edict_t * ent)
 		gi.multicast( ent->s.origin, MULTICAST_PVS );
 	}
 
-	if( use_ghosts->value )
-		CreateGhost( ent );
 
 	// go clear any clients that have this guy as their attacker
 	for (i = 1, etemp = g_edicts + 1; i <= game.maxclients; i++, etemp++) {
@@ -4144,7 +4145,6 @@ STAT_BOT_CHECK();
 
 void CreateGhost(edict_t * ent)
 {
-	int i;
 	gghost_t *ghost;
 
 	if (ent->client->resp.score == 0 && ent->client->resp.damage_dealt == 0) {
@@ -4152,13 +4152,9 @@ void CreateGhost(edict_t * ent)
 	}
 
 	//check if its already there
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			break;
-		}
-	}
+	ghost = Ghost_Find(ent);
 
-	if (i >= num_ghost_players) {
+	if (!ghost) {
 		if (num_ghost_players >= MAX_GHOSTS) {
 			gi.dprintf( "Maximum number of ghosts reached.\n" );
 			return;

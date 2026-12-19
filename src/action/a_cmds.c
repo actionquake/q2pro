@@ -1263,21 +1263,67 @@ Cmd_Ghost_f
 Person gets frags/kills/damage/weapon/item/team/stats back if he disconnected
 */
 
+// Copies the address part of "ip:port" (or "[ipv6]:port"), without the port:
+// a restarted client comes back on a new port
+static void Ghost_Address(const char *ip, char *out, size_t size)
+{
+	const char *end;
+
+	if (*ip == '[') {
+		end = strchr(ip, ']');
+		end = end ? end + 1 : ip + strlen(ip);
+	} else {
+		end = strrchr(ip, ':');
+		if (!end)
+			end = ip + strlen(ip);
+	}
+	Q_strncpyz(out, ip, min(size, (size_t)(end - ip) + 1));
+}
+
+/*
+Ghost_Find
+
+The one rule for "this is the same player", used by CreateGhost, the ghost
+command and use_ghosts 2. The address must always match, without the port.
+Then the SteamID decides when both sides have one (so a name change is fine,
+and two Steam players sharing an address never match each other), otherwise
+the name. The SteamID comes from the client's userinfo and is not verified,
+so it never counts without the address.
+*/
+gghost_t *Ghost_Find(edict_t *ent)
+{
+	char addr[64], ghost_addr[64];
+	gghost_t *ghost;
+	int i;
+
+	if (!ent->client || !ent->client->pers.ip[0])
+		return NULL;
+
+	Ghost_Address(ent->client->pers.ip, addr, sizeof(addr));
+
+	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
+		Ghost_Address(ghost->ip, ghost_addr, sizeof(ghost_addr));
+		if (strcmp(ghost_addr, addr))
+			continue;
+#if USE_AQTION
+		if (ghost->steamid[0] && ent->client->pers.steamid[0]) {
+			if (!strcmp(ghost->steamid, ent->client->pers.steamid))
+				return ghost;
+			continue;
+		}
+#endif
+		if (!strcmp(ghost->netname, ent->client->pers.netname))
+			return ghost;
+	}
+	return NULL;
+}
+
 qboolean Ghost_Exist(edict_t *ent)
 {
-	int i;
-	gghost_t *ghost;
-
 	if (!use_ghosts->value || num_ghost_players == 0)
 		return false;
 
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (ghost->ip && ent->client->pers.ip && ghost->netname && ent->client->pers.netname &&
-			!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			return true;
-		}
-	}
-	return false;
+	return Ghost_Find(ent) != NULL;
 }
 
 void Cmd_Ghost_f(edict_t * ent)
@@ -1295,16 +1341,12 @@ void Cmd_Ghost_f(edict_t * ent)
 		return;
 	}
 
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			break;
-		}
-	}
-
-	if (i >= num_ghost_players) {
+	ghost = Ghost_Find(ent);
+	if (!ghost) {
 		gi.cprintf( ent, PRINT_HIGH, "No ghost match found\n" );
 		return;
 	}
+	i = ghost - ghost_players;
 
 	gi.cprintf( ent, PRINT_HIGH, "Welcome back %s\n", ent->client->pers.netname );
 	frames_since = level.framenum - ghost->disconnect_frame;
