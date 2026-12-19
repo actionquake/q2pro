@@ -442,6 +442,247 @@ qboolean check_head_success(const vec3_t point, const vec3_t dir, vec3_t targ_or
     return false;
 }
 
+//=== Round damage summary: health actually removed, split by share of bleed pool ===
+//
+// Raw damage (resp.damage_dealt, gunstats[].damage) and true damage
+// (resp.tdamage_dealt, gunstats[].tdamage: health actually removed, bleed split
+// by share of the pool) are always both tracked. use_truedmg only selects which
+// one the scoreboard, sorting and stats logs / API use (Stats_Damage,
+// Stats_GunDamage); the stats command shows both. Hit markers stay raw.
+
+static cvar_t *use_truedmg;
+
+qboolean TrueDmg_On(void)
+{
+	if (!use_truedmg)
+		use_truedmg = gi.cvar("use_truedmg", "0", 0);
+	return use_truedmg->value != 0;
+}
+
+#define RD_POOL_MAX	16	// bleed pool entries per victim (entry 0 = untracked)
+#define TD_MODS		MOD_TOTAL	// gunstats slot range for fractional per-weapon accumulators
+
+typedef struct {
+	short	att;	// attacker slot, -1 = untracked (world / friendly fire / self / warmup)
+	short	mod;
+	float	amt;
+} rd_share_t;
+
+static float round_dmg[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim]
+static int first_hit[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim] level.framenum + 1 of first hit, 0 = never
+static rd_share_t bleed_pool[MAX_CLIENTS][RD_POOL_MAX];	// [victim][entry]
+static int bleed_pool_n[MAX_CLIENTS];				// entries in use, 0 = not initialised
+static qboolean leg_hit[MAX_CLIENTS][MAX_CLIENTS];	// [attacker][victim] leg hit still active (not bandaged), for assists
+
+// Fractions of true damage not yet moved into the integer resp counters
+static float td_acc_total[MAX_CLIENTS];
+static float td_acc_gun[MAX_CLIENTS][TD_MODS];
+
+void RoundDmg_Reset(void)
+{
+	memset(round_dmg, 0, sizeof(round_dmg));
+	memset(first_hit, 0, sizeof(first_hit));
+	memset(bleed_pool_n, 0, sizeof(bleed_pool_n));
+	memset(leg_hit, 0, sizeof(leg_hit));
+}
+
+void RoundDmg_ClearSlot(int idx)
+{
+	int i, j;
+	if (idx < 0 || idx >= MAX_CLIENTS)
+		return;
+	for (j = 0; j < MAX_CLIENTS; j++) {
+		round_dmg[idx][j] = round_dmg[j][idx] = 0;
+		first_hit[idx][j] = first_hit[j][idx] = 0;
+		leg_hit[idx][j] = leg_hit[j][idx] = false;
+
+		// idx's share of others' bleed pools becomes untracked
+		for (i = 1; i < bleed_pool_n[j]; i++) {
+			if (bleed_pool[j][i].att != idx)
+				continue;
+			bleed_pool[j][0].amt += bleed_pool[j][i].amt;
+			bleed_pool[j][i] = bleed_pool[j][--bleed_pool_n[j]];
+			i--;
+		}
+	}
+	bleed_pool_n[idx] = 0;
+	td_acc_total[idx] = 0;
+	memset(td_acc_gun[idx], 0, sizeof(td_acc_gun[idx]));
+}
+
+int RoundDmg_Get(int att, int vic)
+{
+	return (int)(round_dmg[att][vic] + 0.5f);
+}
+
+// att's leg hit on vic this round is still active (vic has not bandaged since)
+qboolean RoundDmg_LegHit(int att, int vic)
+{
+	if (att < 0 || att >= MAX_CLIENTS || vic < 0 || vic >= MAX_CLIENTS)
+		return false;
+	return leg_hit[att][vic];
+}
+
+// vic bandaged (ClientFixLegs): nobody's leg hit counts any more
+void RoundDmg_ClearLegs(int vic)
+{
+	int i;
+	if (vic < 0 || vic >= MAX_CLIENTS)
+		return;
+	for (i = 0; i < MAX_CLIENTS; i++)
+		leg_hit[i][vic] = false;
+}
+
+// Frame (+1) when att first hit vic this round, 0 = never
+int RoundDmg_FirstHit(int att, int vic)
+{
+	return first_hit[att][vic];
+}
+
+static void RoundDmg_MarkHit(int att, int vic)
+{
+	if (!first_hit[att][vic])
+		first_hit[att][vic] = level.framenum + 1;
+}
+
+// Same gate as raw damage_dealt, minus self damage
+static qboolean TrueDmg_Counts(edict_t *targ, edict_t *attacker, int mod)
+{
+	return targ->client && attacker && attacker->client && attacker != targ
+		&& !OnSameTeam(targ, attacker) && !in_warmup
+		&& mod != MOD_TELEFRAG;
+}
+
+// Credit health actually removed to the attacker's true damage totals
+static void TrueDmg_Credit(int att, int mod, float amt)
+{
+	gclient_t *cl = game.clients + att;
+	int whole, slot;
+
+	if (amt <= 0)
+		return;
+
+	td_acc_total[att] += amt;
+	whole = (int)td_acc_total[att];
+	if (whole) {
+		cl->resp.tdamage_dealt += whole;
+		td_acc_total[att] -= whole;
+	}
+
+	slot = Stats_GunSlot(mod);
+	if (slot) {
+		td_acc_gun[att][slot] += amt;
+		whole = (int)td_acc_gun[att][slot];
+		if (whole) {
+			cl->resp.gunstats[slot].tdamage += whole;
+			td_acc_gun[att][slot] -= whole;
+		}
+	}
+}
+
+// Instant (non-bleed) damage: hp = health actually removed
+static void TrueDmg_Instant(edict_t *targ, edict_t *attacker, int mod, int hp)
+{
+	int a, v;
+
+	if (hp <= 0 || !TrueDmg_Counts(targ, attacker, mod))
+		return;
+
+	a = attacker->client - game.clients;
+	v = targ->client - game.clients;
+	if (team_round_going) {
+		round_dmg[a][v] += hp;
+		RoundDmg_MarkHit(a, v);
+	}
+	TrueDmg_Credit(a, mod, hp);
+}
+
+// Call BEFORE client->bleeding is increased
+static void RoundDmg_AddPool(edict_t *targ, edict_t *attacker, int amount, int mod)
+{
+	gclient_t *cl = targ->client;
+	int v = cl - game.clients;
+	rd_share_t *p = bleed_pool[v];
+	float pool = (float)(cl->bleeding + cl->bleed_remain);
+	float sum = 0;
+	int i, n;
+
+	if (!bleed_pool_n[v]) {
+		p[0].att = -1;
+		p[0].mod = 0;
+		p[0].amt = 0;
+		bleed_pool_n[v] = 1;
+	}
+	n = bleed_pool_n[v];
+
+	for (i = 0; i < n; i++)
+		sum += p[i].amt;
+
+	// Rescale existing shares to what's actually left in the pool
+	// (pool == 0 after bandage/death/respawn drops stale shares)
+	if (sum > 0) {
+		if (pool > 0) {
+			float k = pool / sum;
+			for (i = 0; i < n; i++)
+				p[i].amt *= k;
+		} else {
+			p[0].amt = 0;
+			bleed_pool_n[v] = n = 1;
+		}
+	} else if (pool > 0) {
+		p[0].amt = pool;
+	}
+
+	if (TrueDmg_Counts(targ, attacker, mod)) {
+		int a = attacker->client - game.clients;
+
+		for (i = 1; i < n; i++)
+			if (p[i].att == a && p[i].mod == mod)
+				break;
+		if (i == n) {
+			if (n < RD_POOL_MAX) {
+				p[i].att = a;
+				p[i].mod = mod;
+				p[i].amt = 0;
+				bleed_pool_n[v]++;
+			} else {
+				i = 0;	// pool full, treat as untracked
+			}
+		}
+		p[i].amt += amount;
+		if (amount > 0 && team_round_going)
+			RoundDmg_MarkHit(a, v);
+	}
+	else
+		p[0].amt += amount;
+}
+
+// Called from Do_Bleeding with the health actually removed this tick
+void RoundDmg_Bleed(edict_t *ent, int hp)
+{
+	int v = ent->client - game.clients, i, n = bleed_pool_n[v];
+	rd_share_t *p = bleed_pool[v];
+	float sum = 0, share;
+
+	if (hp <= 0 || in_warmup)
+		return;
+
+	for (i = 0; i < n; i++)
+		sum += p[i].amt;
+	if (sum <= 0)
+		return;
+
+	for (i = 1; i < n; i++) {
+		if (p[i].amt <= 0 || p[i].att < 0)
+			continue;
+		share = hp * p[i].amt / sum;
+		if (team_round_going)
+			round_dmg[p[i].att][v] += share;
+		TrueDmg_Credit(p[i].att, p[i].mod, share);
+	}
+}
+//=== end round damage summary ===
+
 void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const vec3_t dir,
 	  const vec3_t point, const vec3_t normal, int damage, int knockback, int dflags,
 	  int mod)
@@ -634,6 +875,11 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 
 				gi.cprintf(targ, PRINT_HIGH, "Leg damage\n");
 				ClientLegDamage(targ);
+
+				// Assists: an active leg hit counts whatever the damage. Not when
+				// the hit did not cripple (enhanced slippers clear leg_damage)
+				if (client->leg_damage && team_round_going && TrueDmg_Counts(targ, attacker, mod))
+					leg_hit[attacker->client - game.clients][client - game.clients] = true;
 			}
 			else if (z_rel < STOMACH_DAMAGE)
 			{
@@ -858,20 +1104,26 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 
 		// all things that have at least some instantaneous damage, i.e. bruising/falling
 		if (instant_dam)
+		{
+			if (targ->health > 0)
+				TrueDmg_Instant(targ, attacker, mod, min(take, targ->health));
 			targ->health = targ->health - take;
+		}
 
 		if (targ->health <= 0)
 		{
 			if (client && attacker->client)
 			{
 				if (!friendlyFire && !in_warmup) {
+					qboolean raw = targ != attacker;	// self damage never counts as damage dealt (true damage: TrueDmg_Credit)
 					if (mod != MOD_TELEFRAG) {
-						attacker->client->resp.damage_dealt += damage;
+						if (raw)
+							attacker->client->resp.damage_dealt += damage;
 						// Hit markers
 						attacker->client->damage_dealt += damage;
 					}
-					if (mod > 0 && mod < MAX_GUNSTAT) {
-						attacker->client->resp.gunstats[mod].damage += damage;
+					if (raw && Stats_GunSlot(mod)) {
+						attacker->client->resp.gunstats[Stats_GunSlot(mod)].damage += damage;
 					}
 				}
 
@@ -920,6 +1172,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		{
 			vec3_t fwd, right, up, offset;
 
+			RoundDmg_AddPool(targ, attacker, damage * BLEED_TIME, mod);
 			client->bleeding += damage * BLEED_TIME;			
 			AngleVectors( targ->s.angles, fwd, right, up );
 			VectorSubtract( point, targ->s.origin, offset );
@@ -932,22 +1185,16 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		if (attacker->client)
 		{
 			if (!friendlyFire && !in_warmup) {
+				qboolean raw = targ != attacker;	// self damage never counts as damage dealt (true damage: TrueDmg_Credit)
 				if (mod != MOD_TELEFRAG) {
-					attacker->client->resp.damage_dealt += damage;
+					if (raw)
+						attacker->client->resp.damage_dealt += damage;
 					// Hit markers
 					attacker->client->damage_dealt += damage;
 				}
-				// All normal weapon damage
-				if (mod > 0 && mod < MAX_GUNSTAT) {
-					attacker->client->resp.gunstats[mod].damage += damage;
-				}
-				// Grenade splash, grenade impact, kicks and punch damage
-				if (mod > 0 &&
-				((mod == MOD_HG_SPLASH) ||
-				(mod == MOD_KICK) ||
-				(mod == MOD_PUNCH) ||
-				(mod == MOD_GRENADE_IMPACT))) {
-					attacker->client->resp.gunstats[mod].damage += damage;
+				// Weapon damage: guns, grenade (incl. held), punch, kick, grenade bonk
+				if (raw && Stats_GunSlot(mod)) {
+					attacker->client->resp.gunstats[Stats_GunSlot(mod)].damage += damage;
 				}
 			}
 
@@ -966,13 +1213,16 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
   T_RadiusDamage
   ============
 */
-void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
+// Returns the number of other living players actually hurt (for grenade hit stats).
+// Teammates only get hurt, and so only count, when friendly fire is on.
+int T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 		edict_t * ignore, float radius, int mod)
 {
 	float points;
 	edict_t *ent = NULL;
 	vec3_t v;
 	vec3_t dir;
+	int hurt = 0;
 
 	while ((ent = findradius (ent, inflictor->s.origin, radius)) != NULL)
 	{
@@ -1003,12 +1253,20 @@ void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 #endif
 			if (CanDamage (ent, inflictor))
 			{
+				qboolean other = ent->client && attacker && attacker->client && ent != attacker
+					&& IS_ALIVE(ent);
+				int health = ent->health, bleeding = other ? ent->client->bleeding : 0;
+
 				VectorSubtract (ent->s.origin, inflictor->s.origin, dir);
 				// zucc scaled up knockback(kick) of grenades
 				T_Damage (ent, inflictor, attacker, dir, ent->s.origin,
 				vec3_origin, (int) (points * .75),
 				(int) (points * .75), DAMAGE_RADIUS, mod);
+
+				if (other && (ent->health != health || ent->client->bleeding != bleeding))
+					hurt++;
 			}
 		}
 	}
+	return hurt;
 }

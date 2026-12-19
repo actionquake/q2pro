@@ -1195,6 +1195,9 @@ void killPlayer( edict_t *ent, qboolean suicidePunish )
 {
 	if (!IS_ALIVE(ent))
 		return;
+
+	// assist_msg 2: held-back assists before Add_Death below resets the count
+	Assists_Flush(ent);
 	
 	int damage = 100000;
 
@@ -1212,6 +1215,7 @@ void killPlayer( edict_t *ent, qboolean suicidePunish )
 			
 			if (team_round_going || !OnSameTeam( ent, ent->client->attacker )) {
 				Add_Frag( ent->client->attacker, MOD_SUICIDE );
+				Add_Assists( ent, ent->client->attacker, deathmsg );
 				Subtract_Frag( ent );
 				Add_Death( ent, true );
 			}
@@ -1496,6 +1500,7 @@ void JoinTeam (edict_t * ent, int desired_team, int skip_menuclose)
 	a = (oldTeam == NOTEAM) ? "joined" : "changed to";
 
 	ent->client->resp.team = desired_team;
+	RoundDmg_ClearSlot(ent - g_edicts - 1);
 	s = Info_ValueForKey (ent->client->pers.userinfo, "skin");
 	AssignSkin(ent, s, false);
 	
@@ -1981,9 +1986,13 @@ void ResetScores (qboolean playerScores)
 		ent->client->resp.score = 0;
 		ent->client->resp.kills = 0;
 		ent->client->resp.damage_dealt = 0;
+		ent->client->resp.tdamage_dealt = 0;
 		ent->client->resp.streakHS = 0;
 		ent->client->resp.streakKills = 0;
 		ent->client->resp.roundStreakKills = 0;
+		ent->client->resp.assists = 0;
+		ent->client->resp.streakAssists = 0;
+		ent->client->resp.roundAssists = 0;
 		ent->client->resp.ctf_caps = 0;
 		ent->client->resp.ctf_capstreak = 0;
 		ent->client->resp.esp_capstreak = 0;
@@ -2436,8 +2445,82 @@ void StartRound (void)
 	level.timeoutFrames = 0;
 }
 
+// Per-player round summary: "nick dealt (taken)" for each enemy where real health came off either way,
+// ordered by the first damage exchanged with them (they hit you or you hit them).
+static int rd_viewer;
+
+static int RoundDmg_FirstExchange(int opp)
+{
+	int a = RoundDmg_FirstHit(opp, rd_viewer);	// they hit me
+	int b = RoundDmg_FirstHit(rd_viewer, opp);	// I hit them
+
+	if (!a)
+		return b;
+	if (!b)
+		return a;
+	return min(a, b);
+}
+
+static int RoundDmg_Cmp(const void *a, const void *b)
+{
+	int ia = *(const int *)a, ib = *(const int *)b;
+	int ka = RoundDmg_FirstExchange(ia);
+	int kb = RoundDmg_FirstExchange(ib);
+
+	if (ka != kb)
+		return ka - kb;
+	return ia - ib;		// same frame (e.g. HC/M3): slot order
+}
+
+static void PrintRoundDamage(void)
+{
+	int i, j, k, count;
+	int opp[MAX_CLIENTS];
+	edict_t *ent, *other;
+	char line[512], buf[64];
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		ent = g_edicts + 1 + i;
+		if (!ent->inuse || ent->is_bot)
+			continue;
+		if (ent->client->resp.team == NOTEAM || ent->client->resp.subteam)
+			continue;
+
+		count = 0;
+		for (j = 0; j < game.maxclients; j++)
+		{
+			other = g_edicts + 1 + j;
+			if (!other->inuse || other->client->resp.team == NOTEAM
+				|| other->client->resp.team == ent->client->resp.team
+				|| other->client->resp.subteam)
+				continue;
+			if (!RoundDmg_Get(i, j) && !RoundDmg_Get(j, i))
+				continue;	// no health actually lost either way
+			opp[count++] = j;
+		}
+		if (!count)
+			continue;
+
+		rd_viewer = i;
+		qsort(opp, count, sizeof(opp[0]), RoundDmg_Cmp);
+
+		Q_strncpyz(line, "Round TruDmg:", sizeof(line));
+		for (k = 0; k < count; k++)
+		{
+			j = opp[k];
+			other = g_edicts + 1 + j;
+			Q_snprintf(buf, sizeof(buf), "%s %s %d (%d)", k ? "," : "",
+				other->client->pers.netname, RoundDmg_Get(i, j), RoundDmg_Get(j, i));
+			Q_strncatz(line, buf, sizeof(line));
+		}
+		gi.cprintf(ent, PRINT_HIGH, "%s\n", line);
+	}
+}
+
 static void StartLCA(void)
 {
+	RoundDmg_Reset();
 	during_countdown = false;
 	if ((gameSettings & (GS_WEAPONCHOOSE|GS_ROUNDBASED)))
 		CleanLevel();
@@ -2769,12 +2852,10 @@ int WonGame (int winner)
 	int i;
 	char arg[64];
 
-	gi.bprintf (PRINT_HIGH, "The round is over:\n");
-	IRC_printf (IRC_T_GAME, "The round is over:");
 	if (winner == WINNER_TIE)
 	{
-		gi.bprintf (PRINT_HIGH, "It was a tie, no points awarded!\n");
-		IRC_printf (IRC_T_GAME, "It was a tie, no points awarded!");
+		gi.bprintf (PRINT_HIGH, "The round is over: It was a tie, no points awarded!\n");
+		IRC_printf (IRC_T_GAME, "The round is over: It was a tie, no points awarded!");
 
 		if(use_warnings->value)
 			gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_teamwins[0], 1.0, ATTN_NONE, 0.0);
@@ -2793,17 +2874,22 @@ int WonGame (int winner)
 
 			if (player)
 			{
-				gi.bprintf (PRINT_HIGH, "%s was victorious!\n",
+				gi.bprintf (PRINT_HIGH, "The round is over: %s was victorious!\n",
 				player->client->pers.netname);
-				IRC_printf (IRC_T_GAME, "%n was victorious!",
+				IRC_printf (IRC_T_GAME, "The round is over: %n was victorious!",
 				player->client->pers.netname);
 				TourneyWinner (player);
+			}
+			else
+			{
+				gi.bprintf (PRINT_HIGH, "The round is over:\n");
+				IRC_printf (IRC_T_GAME, "The round is over:");
 			}
 		}
 		else
 		{
-			gi.bprintf (PRINT_HIGH, "%s won!\n", TeamName(winner));
-			IRC_printf (IRC_T_GAME, "%n won!", TeamName(winner));
+			gi.bprintf (PRINT_HIGH, "The round is over: %s won!\n", TeamName(winner));
+			IRC_printf (IRC_T_GAME, "The round is over: %n won!", TeamName(winner));
 			// AQ:TNG Igor[Rock] changing sound dir
 			if(use_warnings->value)
 				gi.sound(&g_edicts[0], CHAN_VOICE | CHAN_NO_PHS_ADD, level.snd_teamwins[winner], 1.0, ATTN_NONE, 0.0);
@@ -2817,6 +2903,9 @@ int WonGame (int winner)
 			PrintScores ();
 		}
 	}
+
+	Assists_FlushAll();
+	PrintRoundDamage();
 
 	if (CheckTimelimit())
 		return 1;
@@ -2853,6 +2942,7 @@ int WonGame (int winner)
 		for (i = 0; i < game.maxclients; i++) {
 			cl_ent = g_edicts + 1 + i;
 			cl_ent->client->resp.roundStreakKills = 0;
+			cl_ent->client->resp.roundAssists = 0;
 		}
 	}
 
@@ -3276,9 +3366,9 @@ int G_PlayerCmp(const void *p1, const void *p2)
     if (a->resp.deaths > b->resp.deaths)
         return 1;
 
-    if (a->resp.damage_dealt > b->resp.damage_dealt)
+    if (Stats_Damage(a) > Stats_Damage(b))
         return -1;
-    if (a->resp.damage_dealt < b->resp.damage_dealt)
+    if (Stats_Damage(a) < Stats_Damage(b))
         return 1;
 
     return (byte *)a - (byte *)b;
@@ -3835,6 +3925,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'D' ) chars +=  6;
 			else if( field == 'I' ) chars +=  6;
 			else if( field == 'A' ) chars +=  3;
+			else if( field == 'H' ) chars +=  3;
 			else chars ++;
 		}
 
@@ -3861,8 +3952,9 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'S' ) strcat( string, "Score" );
 			else if( field == 'K' ) strcat( string, "Kills" );
 			else if( field == 'D' ) strcat( string, "Deaths" );
-			else if( field == 'I' ) strcat( string, "Damage" );
+			else if( field == 'I' ) strcat( string, TrueDmg_On() ? "TruDmg" : "Damage" );
 			else if( field == 'A' ) strcat( string, "Acc" );
+			else if( field == 'H' ) strcat( string, "Ast" );
 			else sprintf( string + strlen(string), "%c", sb[ i ] );
 		}
 
@@ -3885,6 +3977,7 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 			else if( field == 'D' ) strcat( string, "\x9D\x9E\x9E\x9E\x9E\x9F" );
 			else if( field == 'I' ) strcat( string, "\x9D\x9E\x9E\x9E\x9E\x9F" );
 			else if( field == 'A' ) strcat( string, "\x9D\x9E\x9F" );
+			else if( field == 'H' ) strcat( string, "\x9D\x9E\x9F" );
 			else sprintf( string + strlen(string), "%c", sb[ i ] );
 		}
 
@@ -3957,8 +4050,9 @@ void A_ScoreboardMessage (edict_t * ent, edict_t * killer)
 				else if( field == 'S' ) Q_snprintf( buf, sizeof(buf), "%5i", min( 99999, cl->resp.score ) );
 				else if( field == 'K' ) Q_snprintf( buf, sizeof(buf), "%5i", min( 99999, cl->resp.kills) );
 				else if( field == 'D' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, cl->resp.deaths) );
-				else if( field == 'I' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, cl->resp.damage_dealt) );
+				else if( field == 'I' ) Q_snprintf( buf, sizeof(buf), "%6i", min( 999999, Stats_Damage(cl)) );
 				else if( field == 'A' ) Q_snprintf( buf, sizeof(buf), "%3.f", cl->resp.shotsTotal ? (double) cl->resp.hitsTotal * 100.0 / (double) cl->resp.shotsTotal : 0. );
+				else if( field == 'H' ) Q_snprintf( buf, sizeof(buf), "%3i", min( 999, cl->resp.assists ) );
 				else sprintf( buf, "%c", sb[ j ] );
 
 				strcat( string, buf );

@@ -2622,7 +2622,9 @@ void M3_Fire(edict_t* ent)
 	fire_shotgun(ent, start, forward, damage, kick, 800, 800,
 		12 /*DEFAULT_DEATHMATCH_SHOTGUN_COUNT */, MOD_M3);
 
+	// Stats: one shot per shell, one hit per player hit by it
 	Stats_AddShot(ent, MOD_M3);
+	Stats_ShellHits(ent, MOD_M3, NULL);
 
 	ProduceShotgunDamageReport(ent);	//FB 6/3/99
 
@@ -2697,24 +2699,38 @@ void HC_Fire(edict_t* ent)
 		//half the spread, half the pellets?
 		fire_shotgun(ent, start, forward, sngl_damage, sngl_kick, DEFAULT_SHOTGUN_HSPREAD * 2.5, DEFAULT_SHOTGUN_VSPREAD * 2.5, 34 / 2, MOD_HC);
 
+		// Stats: one shell
+		Stats_AddShot(ent, MOD_HC);
+		Stats_ShellHits(ent, MOD_HC, NULL);
+
 		ent->client->cannon_rds--;
 	}
 	else
 	{
 		// Both barrels.
 
+		int took[MAX_CLIENTS];
+
 		v[YAW] = ent->client->v_angle[YAW] - 5;
 		AngleVectors(v, forward, NULL, NULL);
 		fire_shotgun(ent, start, forward, damage, kick, DEFAULT_SHOTGUN_HSPREAD * 4, DEFAULT_SHOTGUN_VSPREAD * 4, 34 / 2, MOD_HC);
+
+		// Stats: first shell
+		Stats_AddShot(ent, MOD_HC);
+		Stats_ShellHits(ent, MOD_HC, NULL);
+		Stats_TookDamageSnapshot(took);
 
 		v[YAW] = ent->client->v_angle[YAW] + 5;
 		AngleVectors(v, forward, NULL, NULL);
 		fire_shotgun(ent, start, forward, damage, kick, DEFAULT_SHOTGUN_HSPREAD * 4, DEFAULT_SHOTGUN_VSPREAD * 4 /* was *5 here */, 34 / 2, MOD_HC);
 
+		// Stats: second shell, players hit by this barrel
+		Stats_AddShot(ent, MOD_HC);
+		Stats_ShellHits(ent, MOD_HC, took);
+
 		ent->client->cannon_rds -= 2;
 	}
 
-	Stats_AddShot(ent, MOD_HC);
 	ProduceShotgunDamageReport(ent);	//FB 6/3/99
 
 	ent->client->ps.gunframe++;
@@ -3431,7 +3447,11 @@ int Knife_Fire(edict_t* ent)
 			damage *= 1.5f;
 
 		knife_return = knife_attack(ent, start, forward, damage, kick);
-		Stats_AddShot(ent, MOD_KNIFE);
+
+		// Stats: one shot per swing (a slash traces on frames 6-10).
+		// Hits are still counted per frame that connects, same as the hit messages.
+		if (ent->client->ps.gunframe == 6)
+			Stats_AddShot(ent, MOD_KNIFE);
 
 		if (knife_return < ent->client->knife_sound)
 			ent->client->knife_sound = knife_return;

@@ -91,6 +91,8 @@ Additions and enhancements by darksaint, Reki, Rektek and the AQ2World team
     - [Darkmatch](#darkmatch)
     - [Map Restarting](#map-restarting)
     - [Statistics](#statistics)
+    - [True Damage](#true-damage)
+    - [Assists](#assists)
     - [Automatic Joining/Equipping/Menu](#automatic-joiningequippingmenu)
     - [Automatic Demo Recording](#automatic-demo-recording)
     - [Spawn Code](#spawn-code)
@@ -500,7 +502,7 @@ The announcer that says "Lights, Camera, Action!" has his vocabulary increased b
 - Server settings:
   - `use_warnings [0/1]` - When on (1), it will play all warnings such as "3 minutes left" and "Team X Wins".
   - `use_rewards [0/1]` - When on (1), it will play the sounds on rewards such as "Impressive".
-  - `use_killcounts [0/1]` - When on (1), server will announce kill counts.
+  - `use_killcounts [0/1]` - Selects what the "Kill count" (and "Assist count") message after a frag counts: kills this round (1) or kills since your last death (0).
 
 ### Kevlar Helmet
 A new item, the Kevlar Helmet acts like the Kevlar Vest does, only it protects the head of the player wearing it. To disable it, use item banning.
@@ -631,8 +633,9 @@ The `scoreboard` cvar accepts a string of field codes that define which columns 
 | `S` | Score | 5 chars |
 | `K` | Kills | 5 chars |
 | `D` | Deaths | 6 chars |
-| `I` | Damage (raw) | 6 chars |
+| `I` | Damage, raw or true depending on `use_truedmg` (header `Damage` or `TruDmg`) | 6 chars |
 | `A` | Accuracy (%) | 3 chars |
+| `H` | Assists (header `Ast`) | 3 chars |
 | `T` | Team | 4 chars |
 | `C` | CTF Caps | 4 chars |
 
@@ -642,7 +645,7 @@ Default layouts (when `scoreboard` is empty):
 - CTF: `SNMPCT`
 - No-score mode: `NMP`
 
-Example: `set scoreboard "FNMPKIT"` replaces frags with kills and adds both raw damage and team columns.
+Example: `set scoreboard "FNMPKIT"` replaces frags with kills and adds both damage and team columns. `set scoreboard "TNMPKDHIA"` also shows deaths, assists and accuracy.
 
 The layout string sent to clients is constrained to 1400 bytes. Each additional column adds approximately 7-8 bytes per player row. Server operators should be mindful of the total column count when many players are connected — if the string exceeds the limit it will be truncated, which may cut off players at the bottom of the list.
 
@@ -818,11 +821,45 @@ To see how well players are doing, we have implemented statistics into TNG. This
 - `stats_mode [0/1/2]` - when set to 1, it will automatically display the stats of the player at the end of each round. When set to 2, it will automatically display the stats of the player at the end of the map. By default this is set to 0 (off). (client side)
   - ^ This is a legacy entry that has no code associated with it, I'm only keeping it in this doc for historical reasons.
 
+**The `stats` command** shows:
+- One row per weapon used: Accuracy, Hits/Shots, Kills, Headshots (HS), Damage (raw) and TruDmg (true damage, see [True Damage](#true-damage)). Grenade, Grenade Bonk, Punch and Kick have their own rows. Kick and Grenade Bonk count hits only and have no accuracy. An "All weapons" row gives the overall accuracy.
+- A "Hit location %" table: for each weapon, the share of its hits on Head, Helm, Chest, Vest, Stomach and Legs, plus an "All weapons" row.
+- Totals (kills, assists, deaths) and the highest kill and headshot streaks.
+
+**How shots and hits are counted:** one shot per bullet, shell or thrown object, and one hit per player it actually hurts. Pellets are never counted on their own.
+- Grenade: every throw or drop is a shot, and each player hurt by the blast is a hit, so grenade accuracy can go above 100%.
+- M3 and Handcannon: one shot per shell (the double-barrel Handcannon fires 2), one hit per player hit by at least one pellet of that shell.
+- Slashing knife: one shot per swing.
+- Punch: every punch is a shot; hits count on players only.
+- Teammates hurt by friendly fire count as hits.
+- Overall accuracy (scoreboard, stats logs) includes grenades and punches, but not kicks or grenade bonks.
+- Your own grenade damage does not count as damage dealt.
+
 **Team Score Server Info Cvars:**
 The following read-only cvars are automatically maintained by the server and exposed via the extended rules protocol (`sv_status_ext`). They reflect the current team scores in CTF, Domination, and Team Deathmatch modes and can be queried by server browsers:
 - `t1` - current score for Team 1
 - `t2` - current score for Team 2
 - `t3` - current score for Team 3 (3-team modes)
+
+### True Damage
+True damage is the health a player actually removed from enemies. Raw damage counts the full damage of every hit, including overkill (a 150 damage shot on a player with 20 health counts 150). True damage counts 20. Bleeding is credited to everyone who caused it, in proportion to how much of the bleeding each player caused. Raw and true damage are always both tracked.
+
+- `use_truedmg [0/1]` - server cvar, default 0. When on (1), the scoreboard damage column (header `TruDmg`), scoreboard sorting, the spectator HUD and the damage fields in the stats logs use true damage instead of raw damage. It can be changed at any time. The `stats` command always shows both, and hit markers stay raw.
+
+At the end of each teamplay round, every player gets one console line listing each enemy they exchanged damage with, ordered by who hit whom first. It always shows true damage, dealt and then taken in parentheses:
+
+`Round TruDmg: Ralle 46 (20), ThelonuzMonk 12 (61)`
+
+### Assists
+In teamplay rounds, when an enemy is fragged, every other player on an opposing team gets an assist if they removed at least `assist_mindmg` true damage from that enemy this round, or if their leg hit on the enemy is still active (the enemy has not bandaged since). The player who made the frag does not also get an assist. Teamkills and warmup give no assists.
+
+Assists are shown in the `stats` command, in the scoreboard field `H` (`Ast`, see [Configurable Scoreboard](#configurable-scoreboard)) and are kept by [Ghost](#ghost). They are not yet written to the stats logs.
+
+- `assist_mindmg [#]` - server cvar, default 40. True damage needed for an assist (an active leg hit always counts).
+- `assist_msg [0/1/2]` - server cvar, default 1. The assist message, which follows `use_killcounts` like the kill count:
+  - `0` - no message
+  - `1` - at once, next to the obituary (a living assister also sees the obituary, as the victim's last attacker already does): `Assist count: 2 (46 damage to Ralle)` or `Assist count: 3 (leg hit on Ralle)`
+  - `2` - held back until the assister dies or the round ends, then printed as one line: `Assist count: 3 (46 damage to Ralle, leg hit on ThelonuzMonk)`
 
 ### Automatic Joining/Equipping/Menu
 For the lazy players under us, we have created three new commands to make things easier.
