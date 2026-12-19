@@ -13,6 +13,7 @@
     - [r\_maxfps](#r_maxfps)
     - [cl\_maxfps](#cl_maxfps)
     - [cl\_gibs](#cl_gibs)
+    - [cl\_stain\_gibs](#cl_stain_gibs)
     - [cl\_gun](#cl_gun)
     - [cl\_footsteps](#cl_footsteps)
     - [cl\_updaterate](#cl_updaterate)
@@ -69,6 +70,7 @@
     - [con\_timestampsformat](#con_timestampsformat)
     - [con\_timestampscolor](#con_timestampscolor)
     - [con\_auto\_chat](#con_auto_chat)
+    - [Console keys](#console-keys)
   - [Game Screen](#game-screen)
     - [scr\_draw2d](#scr_draw2d)
     - [scr\_showturtle](#scr_showturtle)
@@ -134,6 +136,8 @@
     - [gl\_partstyle](#gl_partstyle)
     - [gl\_partshape](#gl_partshape)
     - [gl\_celshading](#gl_celshading)
+    - [gl\_stainmaps](#gl_stainmaps)
+    - [gl\_stain\_scale](#gl_stain_scale)
     - [gl\_dotshading](#gl_dotshading)
     - [gl\_saturation](#gl_saturation)
     - [gl\_invert](#gl_invert)
@@ -165,6 +169,7 @@
   - [Downloads](#downloads)
     - [allow\_download](#allow_download)
     - [allow\_download\_maps](#allow_download_maps)
+    - [cl\_map\_override](#cl_map_override)
     - [allow\_download\_models](#allow_download_models)
     - [allow\_download\_sounds](#allow_download_sounds)
     - [allow\_download\_pics](#allow_download_pics)
@@ -255,6 +260,7 @@
   - [Miscellaneous](#miscellaneous-1)
     - [vid\_restart](#vid_restart)
     - [fs\_restart](#fs_restart)
+    - [stain \<radius\>](#stain-radius)
     - [r\_reload](#r_reload)
     - [passive](#passive)
     - [serverstatus \[address\]](#serverstatus-address)
@@ -390,6 +396,12 @@ is 60.
 Controls rendering of entities with ‘EF\_GIB’ flag set. When using Q2PRO
 protocol, disabling this saves some bandwidth since the server stops
 sending these entities at all. Default value is 1 (enabled).
+
+### cl\_stain\_gibs  
+Makes gibs leave bloodstains: each one marks the surfaces it strikes, and
+the burst of blood where a body comes apart leaves a large splat. Blood
+from ordinary hits is not affected. Requires ‘gl\_stainmaps’ to be
+enabled. Default value is 1 (enabled).
 
 ### cl\_gun  
 Controls rendering of the player’s own gun model. When using R1Q2 or
@@ -685,9 +697,10 @@ Number of the last console lines displayed in the notification area in
 game. Default value is 4.
 
 ### con\_history  
-Specifies how many lines to save into console history file before
-exiting Q2PRO, to be reloaded on next startup. Maximum number of history
-lines is 128. Default value is 0.
+Specifies how many lines to keep in the console history file, to be
+reloaded on next startup. The file is ‘.conhistory’ in the game directory,
+and is written after every command. Maximum number of history lines is
+1024. Default value is 1024. Setting this to 0 disables saving.
 
 ### con\_scroll  
 Controls automatic scrolling of console text when some event occurs.
@@ -717,6 +730,44 @@ are handled while in game. Default value is 0.
 -   1 — forward as chat
 
 -   2 — forward as team chat
+
+### Console keys  
+TAB completes commands, variables, aliases and macros at the start of the
+line, and arguments of commands that support it. When several names match,
+they are listed above the line. Press TAB again (or Shift-TAB) to step
+through them, or use the arrow keys: up and down move by one, left and
+right by a column. Typing anything starts over.
+
+If no name starts with the text, names containing its letters in the same
+order are listed instead, best match first. For example, ‘clfs’ finds
+‘cl\_footsteps’.
+
+Macros are marked with a ‘$’ in the list. Names after a ‘$’ or ‘${’ are
+completed too, from variables and macros. Entering the name of a macro
+prints its value.
+
+Ctrl-R searches the history. Lines containing the typed letters in the
+same order are listed above the line, the best match at the bottom.
+
+| Key | Action |
+| --- | --- |
+| Up, Ctrl-R, Ctrl-P | next match |
+| Down, Ctrl-S, Ctrl-N | previous match |
+| PgUp, PgDn | move by a page |
+| Enter | run the match |
+| Left, Right, Home, End, TAB | edit the match |
+| Escape, Ctrl-G | cancel the search |
+
+Editing keys work as in a shell:
+
+| Key | Action |
+| --- | --- |
+| Ctrl-C | drop the line and start a new one; it is not kept in the history |
+| Ctrl-Shift-C | copy the line to the clipboard |
+| Ctrl-U, Ctrl-K | cut to the start or the end of the line |
+| Ctrl-W, Alt-Backspace | cut the word before the cursor |
+| Alt-D | cut the word after the cursor |
+| Ctrl-Y | paste what was cut last |
 
 ## Game Screen
 
@@ -1104,6 +1155,18 @@ Enables drawing black contour lines around 3D models (aka ‘celshading’).
 Value of this variable specifies thickness of the lines drawn. Default
 value is 0 (celshading disabled).
 
+### gl\_stainmaps  
+Enables bloodstains on the map. Blood from hits on players is burned into
+the lightmap of nearby surfaces, each stain in a random shade of red, and
+stays until the map changes. During live play only blood spilled while a
+round is in progress leaves stains. Disabling this removes all stains.
+Can also be changed from the Stainmaps menu under settings. Default value
+is 0 (disabled).
+
+### gl\_stain\_scale  
+Multiplier for the reach of bloodstains, from 0.1 to 10. Affects only
+stains made after the change. Default value is 5.
+
 ### gl\_dotshading  
 Enables dotshading effect when drawing 3D models, which helps them look
 truly 3D-ish by simulating diffuse lighting from a fake light source.
@@ -1338,6 +1401,20 @@ Default value is 1.
 
 ### allow\_download\_maps  
 Enables automatic downloading of maps. Default value is 1.
+
+### cl\_map\_override  
+What to do when a map the client has differs from the server’s version
+(their checksums disagree). The server’s version can be downloaded into
+‘override/’ under the game directory and played on. The local file is left
+alone, and is still used for local games and for servers that run it.
+Requires ‘allow\_download\_maps’. Default value is 0.
+
+-   -1 — never: the mismatch is reported and the connection dropped
+
+-   0 — ask in the console: ‘yes’ downloads the server’s version, ‘no’
+    disconnects
+
+-   1 — download the server’s version without asking
 
 ### allow\_download\_models  
 Enables automatic downloading of non-player models, sprites and skins.
@@ -1574,6 +1651,10 @@ ascending.
 -   4 — sort by map
 
 -   5 — sort by POV
+
+Typing in the demo browser filters the list: only directories and demos
+whose names contain the typed letters in the same order are shown, best
+match first. Backspace removes the last letter, Escape clears the filter.
 
 ### ui\_listalldemos  
 List all demos, including demos in packs and demos in base directories.
@@ -2120,6 +2201,11 @@ subsystem. Rarely needed.
 ### fs\_restart  
 Flush all media registered by the client (textures, models, sounds,
 etc), restart the file system and reload the current level.
+
+### stain \<radius\>  
+Leaves a bloodstain on the surfaces around the camera. *radius* is in
+world units and is multiplied by ‘gl\_stain\_scale’. Requires
+‘gl\_stainmaps’ to be enabled. Useful for testing.
 
 ### r\_reload  
 Flush and reload all media registered by the renderer (textures and
