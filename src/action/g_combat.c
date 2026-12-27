@@ -683,6 +683,17 @@ void RoundDmg_Bleed(edict_t *ent, int hp)
 }
 //=== end round damage summary ===
 
+// ThrowGib spawns inside absmin/size, so shift that while the victim is rewound
+static void ThrowGibLagged(edict_t *targ, const vec3_t lagdelta, int damage)
+{
+	vec3_t saved;
+
+	VectorCopy(targ->absmin, saved);
+	VectorAdd(targ->absmin, lagdelta, targ->absmin);
+	ThrowGib(targ, "models/objects/gibs/sm_meat/tris.md2", damage, GIB_ORGANIC);
+	VectorCopy(saved, targ->absmin);
+}
+
 void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const vec3_t dir,
 	  const vec3_t point, const vec3_t normal, int damage, int knockback, int dflags,
 	  int mod)
@@ -701,6 +712,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 	float from_top;
 	vec_t dist;
 	float targ_maxs2;		//FB 6/1/99
+	vec3_t lagdelta, fxpoint;	// antilag: hit point moved to where the victim really is, for effects
 
 	if ((targ->flags & FL_GODMODE) || targ->solid == SOLID_NOT) return; //rekkie -- specators don't take damage
 
@@ -709,6 +721,8 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		return;
 
 	client = targ->client;
+	antilag_delta(targ, lagdelta);
+	VectorAdd(point, lagdelta, fxpoint);
 	if (targ != attacker && OnSameTeam( targ, attacker ))
 		friendlyFire = 1;
 
@@ -896,7 +910,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 					
 				//TempFile bloody gibbing
 				if (mod == MOD_SNIPER && sv_gib->value)
-					ThrowGib(targ, "models/objects/gibs/sm_meat/tris.md2", damage, GIB_ORGANIC);
+					ThrowGibLagged(targ, lagdelta, damage);
 			}
 			else		//(z_rel < CHEST_DAMAGE)
 			{
@@ -919,7 +933,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 
 					//TempFile bloody gibbing
 					if (mod == MOD_SNIPER && sv_gib->value)
-						ThrowGib(targ, "models/objects/gibs/sm_meat/tris.md2", damage, GIB_ORGANIC);
+						ThrowGibLagged(targ, lagdelta, damage);
 				}
 				else if (mod == MOD_SNIPER)
 				{
@@ -979,7 +993,14 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 	if (damage_type && !instant_dam)	// bullets but not vest hits
 	{
 		vec3_t temporig;
-		VectorMA(point, 20.0f, dir, temporig);
+		trace_t tr;
+
+		// don't start the spray inside a wall behind the victim
+		VectorMA(fxpoint, 20.0f, dir, temporig);
+		PRETRACE();
+		tr = gi.trace(fxpoint, NULL, NULL, temporig, targ, MASK_SOLID);
+		POSTTRACE();
+		VectorCopy(tr.endpos, temporig);
 		if (mod != MOD_SNIPER)
 			spray_blood(targ, temporig, dir, damage, mod);
 		else
@@ -1065,7 +1086,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		{
 			take = 0;
 			save = damage;
-			SpawnDamage(te_sparks, point, normal, save);
+			SpawnDamage(te_sparks, fxpoint, normal, save);
 		}
 		// check for invincibility
 		else if (client && client->invincible_framenum > level.framenum)
@@ -1098,9 +1119,9 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 	{
 		// zucc added check for stopAP, if it hit a vest we want sparks
 		if (((targ->svflags & SVF_MONSTER) || client) && !do_sparks)
-			SpawnDamage(TE_BLOOD, point, normal, take);
+			SpawnDamage(TE_BLOOD, fxpoint, normal, take);
 		else
-			SpawnDamage(te_sparks, point, normal, take);
+			SpawnDamage(te_sparks, fxpoint, normal, take);
 
 		// all things that have at least some instantaneous damage, i.e. bruising/falling
 		if (instant_dam)
@@ -1142,6 +1163,8 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 				targ->flags |= FL_NO_KNOCKBACK;
 			vec3_t non_const_origin; // Convert to non-const
 			VectorCopy(vec3_origin, non_const_origin);
+			if (client)
+				antilag_unmove(targ);	// die (and drop items) where they really are
 			Killed(targ, inflictor, attacker, take, non_const_origin);
 			return;
 		}
@@ -1203,7 +1226,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 			client->attacker_loc = damage_type;
 			client->push_timeout = 50;
 		}
-		VectorCopy(point, client->damage_from);
+		VectorCopy(fxpoint, client->damage_from);
 	}
 }
 

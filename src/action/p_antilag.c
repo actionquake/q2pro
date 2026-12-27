@@ -144,13 +144,44 @@ void antilag_rewind_all(edict_t *ent)
 }
 
 
+// Put one rewound player back to where they really are
+void antilag_unmove(edict_t *who)
+{
+	antilag_t *state = &who->client->antilag_state;
+
+	if (!state->rewound)
+		return;
+
+	state->rewound = false;
+	VectorCopy(state->hold_origin, who->s.origin);
+	VectorCopy(state->hold_mins, who->mins);
+	VectorCopy(state->hold_maxs, who->maxs);
+
+	gi.linkentity(who);
+}
+
+
+// Offset from the rewound hitbox to where the player really is, for effects.
+// Zero when not rewound, or when the player teleported within the rewind window.
+void antilag_delta(edict_t *who, vec3_t delta)
+{
+	VectorClear(delta);
+
+	if (!who->client || !who->client->antilag_state.rewound)
+		return;
+
+	VectorSubtract(who->client->antilag_state.hold_origin, who->s.origin, delta);
+	if (VectorLength(delta) > ANTILAG_MAXDELTA)
+		VectorClear(delta);
+}
+
+
 void antilag_unmove_all(void)
 {
 	if (!sv_antilag->value)
 		return;
 
 	edict_t *who;
-	antilag_t *state;
 	int i;
 	for (i = 1; i < game.maxclients; i++)
 	{
@@ -158,16 +189,6 @@ void antilag_unmove_all(void)
 		if (!who->inuse)
 			continue;
 
-		state = &who->client->antilag_state;
-
-		if (!state->rewound)
-			continue;
-
-		state->rewound = false;
-		VectorCopy(state->hold_origin, who->s.origin);
-		VectorCopy(state->hold_mins, who->mins);
-		VectorCopy(state->hold_maxs, who->maxs);
-
-		gi.linkentity(who);
+		antilag_unmove(who);
 	}
 }
