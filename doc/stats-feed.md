@@ -1,4 +1,4 @@
-# TNG stats feed (beta)
+# TNG stats feed
 
 Machine-readable match data recorded into MVD2 demos, so demo parsers get
 kills, assists and per-weapon stats without scraping console text.
@@ -44,7 +44,7 @@ sent.
 | `gamematch` | map start, right after the game starts an MVD recording, every round start, and whenever a team name changes | `v` format version, `mid` match id (UUID per map load), `m` map, `gm` game mode, `gmf` game mode flags, `n1` `n2` (`n3` with 3 teams) team names, quoted like `pmap` names. Team names can change mid-map (`teamname`, captain changes, `sv t1name`); the latest `gamematch` is current |
 | `pmap` | player enters, leaves, changes name or team; every round start | `p` stats id, `c` client slot (`-1` = left), `n` name, `t` team |
 | `rs` | round start | `r` round, `gt` match time (s) |
-| `re` | round end | `r`, `gt`, `wt` winning team (0 = tie), `t1` `t2` `t3` team scores |
+| `re` | round end | `r`, `gt`, `wt` winning team (0 = tie), `t1` `t2` `t3` team scores. With `mm_carryover 1` the scores on the second map include the first map, unlike the `gamematch` row in the stats log |
 | `frag` | instantly, for every death the game scores (the victim's `d` goes up). That includes kills after `re` when both teams still had players (round time limit), e.g. a bleed-out from a wound taken in the round; teamkills and falls after a round are not scored under `ff_afterround` and get no line. Such a frag belongs to the round that just ended: its `r`, and `ttk` keeps counting from that round's start | `v` victim id, `k` killer id (0 = world/suicide), `vt` `kt` teams, `w` MOD, `l` hit location, `i` killer's item, `ks` killer's streak, `r`, `gt`, `ttk` round time (s), `as` assister ids (comma separated) |
 | `matchstats` | round end, match end, player leaving, demo start | full map totals so far for one player (see below) |
 | `matchdelta` | during and between rounds, at most every `stats_live_ms` | only the `matchstats` keys that changed, with their current values (never `pt`) |
@@ -86,10 +86,19 @@ ids. Every map's `pmap` lines list the ids in use; don't assume they start at
 A player who leaves and comes back on the same map gets their old `p` back
 when their ghost is restored (`use_ghosts 1` with the `ghost` command,
 `use_ghosts 2` automatically). Ghosts are cleared on every map load, so
-leaving between maps means a new `p`. A ghost matches on the address without the port, then on the
-SteamID when both sides have one, otherwise on the name.
+leaving between maps means a new `p`. A ghost matches on the address without
+the port, then on the SteamID when both sides have one, otherwise on the name.
 
 ## Reading
 
-`tools/feedread.py demo.mvd2.gz` prints every feed line;
-`--totals` prints each player's final numbers.
+A demo is `MVD2` followed by blocks, each a 16-bit little-endian length and
+that many bytes; a zero length ends it. The feed is in the `mvd_unicast` and
+`mvd_unicast_r` messages (`inc/common/protocol.h`). Their data is one or more
+feed lines back to back: byte 31, the line as a zero-terminated string, and
+the 32-bit format version. Demos are normally gzipped.
+
+## Known limitation
+
+In public teamplay with bots, a bot can take the MVD dummy's client slot at a
+map change. That map's demo then has no feed. Matchmode is not affected, since
+no bots are added there.

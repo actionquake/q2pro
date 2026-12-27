@@ -988,6 +988,11 @@ The `use_mvd2` cvar controls server-side MVD recording behavior:
 
 In both modes, recording stops at map change, producing one demo file per map. Demo filenames follow the format `date_time-gamemode-map.mvd2`, or for matchmode: `date_time-team1_vs_team2-map.mvd2`.
 
+The demos can also carry match data for demo parsers:
+
+- `stats_feed [0/1]` - server cvar, default 1. Writes match data (kills, assists, rounds, per-weapon stats) into MVD2 demos for demo parsers. Teamplay only. Players in teams never receive it; spectators can ask for it. See `doc/stats-feed.md`.
+- `stats_live_ms [ms]` - server cvar, default 1000. How often the stats feed sends changed counters during a round. 0 sends them only at round end.
+
 The `mvd.lua` q2admin plugin triggered exclusively on matchmode chat messages ("The round will begin in X seconds!"), so it could never record deathmatch or non-match public servers. Setting `use_mvd2 2` replaces that plugin entirely.
 
 ### Latency Compensation

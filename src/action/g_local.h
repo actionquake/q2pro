@@ -1004,7 +1004,6 @@ typedef struct
 
   // LRCON state
   lrcon_state_t lrcon;
-
 }
 level_locals_t;
 
@@ -3016,6 +3015,7 @@ extern char ml_creator[101];
 void Cmd_Ghost_f (edict_t * ent);
 void Cmd_AutoRecord_f(edict_t * ent);
 qboolean Ghost_Exist(edict_t *ent);
+gghost_t *Ghost_Find(edict_t *ent);	// this player's ghost, or NULL
 
 typedef struct team_s
 {
@@ -3189,6 +3189,3 @@ void Feed_FragBegin(edict_t *victim);	// a death is being handled
 void Feed_FragKiller(edict_t *killer, int mod);	// who is credited
 void Feed_FragAssist(edict_t *assister);
 void Feed_FragEnd(void);				// death handled: send the frag line
-
-// a_cmds.c -- ghosts
-gghost_t *Ghost_Find(edict_t *ent);		// this player's ghost, or NULL
