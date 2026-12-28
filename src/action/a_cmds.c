@@ -285,6 +285,42 @@ void LaserSightThink(edict_t * self)
 	self->nextthink = level.framenum + 1;
 }
 
+#ifdef AQTION_EXTENSION
+/*---------------------------------------------
+ * SendLaserState
+ *
+ * Tells a client that draws its own laser dot (cl_predict_laser) what it needs
+ * to know. The real dot is still there for everyone else. Sent unreliably and
+ * in full every frame, so a lost packet fixes itself.
+ *-------------------------------------------*/
+
+void SendLaserState(edict_t *ent)
+{
+	gclient_t *client = ent->client;
+	edict_t *dot = client->lasersight;
+	int laser = 0;
+
+	if (!IS_ALIVE(ent) || ent->solid == SOLID_NOT || !Client_GetSetting(ent, CLS_PREDICTLASER))
+		return;
+
+	if (dot && dot->inuse && level.model_lsight < 256)
+	{
+		int style = client->pers.firing_style == ACTION_FIRING_CLASSIC ? 1 :
+			client->pers.firing_style == ACTION_FIRING_CLASSIC_HIGH ? 2 : 0;
+		int kick = (int)(-client->kick_angles[PITCH] * 10 + 0.5f);
+
+		// see LASER_* in inc/common/protocol.h
+		laser = (int)((dot - g_edicts) & 8191) | (style << 13)
+			| (min(max(kick, 0), 511) << 15) | (int)((unsigned)level.model_lsight << 24);
+	}
+
+	gi.WriteByte(svc_setting);
+	gi.WriteLong(SVS_LASER);
+	gi.WriteLong(laser);
+	gi.unicast(ent, false);
+}
+#endif
+
 void Cmd_New_Reload_f(edict_t * ent)
 {
 	//rekkie -- walknodes -- s

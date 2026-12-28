@@ -505,6 +505,8 @@ static void CL_AddPacketEntities(void)
     unsigned int        effects, renderfx;
     bool                has_alpha, has_trail;
 
+    const int laser_ent = CL_PredictLaserEntity();
+
     // bonus items rotate at a fixed rate
     autorotate = anglemod(cl.time * 0.1f);
 
@@ -518,6 +520,9 @@ static void CL_AddPacketEntities(void)
     for (pnum = 0; pnum < cl.frame.numEntities; pnum++) {
         i = (cl.frame.firstEntity + pnum) & PARSE_ENTITIES_MASK;
         s1 = &cl.entityStates[i];
+
+        if (s1->number == laser_ent)
+            continue;   // we draw our own dot
 
         cent = &cl_entities[s1->number];
 
@@ -1537,6 +1542,7 @@ void CL_AddEntities(void)
     CL_CalcViewValues();
     CL_FinishViewValues();
     CL_AddPacketEntities();
+    CL_AddPredictedLaser();
     CL_AddTEnts();
     CL_AddParticles();
     CL_AddDLights();

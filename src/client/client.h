@@ -186,6 +186,13 @@ typedef struct {
 	unsigned    predicted_viewheight_frame;
     vec3_t      prediction_error;
 
+    // own laser dot, see the end of predict.c
+    struct {
+        int         state;          // last SVS_LASER
+        float       kick, oldkick;
+        unsigned    time;
+    } laser;
+
     // rebuilt each valid frame
     centity_t       *solidEntities[MAX_PACKET_ENTITIES];
     int             numSolidEntities;
@@ -554,6 +561,7 @@ extern cvar_t   *cl_gun_y;
 extern cvar_t   *cl_gun_z;
 extern cvar_t   *cl_predict;
 extern cvar_t   *cl_predict_crouch;
+extern cvar_t   *cl_predict_laser;
 extern cvar_t   *cl_footsteps;
 extern cvar_t   *cl_noskins;
 extern cvar_t   *cl_kickangles;
@@ -880,6 +888,9 @@ void CL_PredictAngles(void);
 void CL_PredictMovement(void);
 void CL_CheckPredictionError(void);
 void CL_Trace(trace_t *tr, const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, int contentmask);
+void CL_ParseLaserState(int value);
+int CL_PredictLaserEntity(void);
+void CL_AddPredictedLaser(void);
 
 
 //

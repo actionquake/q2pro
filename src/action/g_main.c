@@ -729,6 +729,7 @@ q_exported const game_export_ex_t *GetGameAPIEx(game_import_ex_t *importx)
 	//gex.GetExtension = G_FetchGameExtension;
 	G_InitExtEntrypoints();
 	engine_Client_GetProtocol = gix->GetExtension("Client_GetProtocol");
+	engine_Client_GetSetting = gix->GetExtension("Client_GetSetting");
 	engine_Client_GetVersion = gix->GetExtension("Client_GetVersion");
 
 	engine_Ghud_ClearForClient = gix->GetExtension("Ghud_ClearForClient");

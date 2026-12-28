@@ -1065,6 +1065,23 @@ static int G_Ext_Client_GetVersion(edict_t *ent)
 	return 0;
 }
 
+// value of a CLS_* setting the client sent us, 0 if it never did
+static int G_Ext_Client_GetSetting(edict_t *ent, int index)
+{
+	if (!ent->client || index < 0 || index >= CLS_MAX)
+		return 0;
+
+	client_t *client;
+	FOR_EACH_CLIENT(client) {
+		if (client->edict != ent)
+			continue;
+
+		return client->protocol == PROTOCOL_VERSION_AQTION ? client->settings[index] : 0;
+	}
+
+	return 0;
+}
+
 static void SV_CvarSync_Clear(void)
 {
 	svs.cvarsync_length = 0;
@@ -1088,6 +1105,7 @@ void G_InitializeExtensions(void)
 	// client networking info
 	g_addextension("Client_GetVersion", G_Ext_Client_GetVersion);
 	g_addextension("Client_GetProtocol", G_Ext_Client_GetProtocol);
+	g_addextension("Client_GetSetting", G_Ext_Client_GetSetting);
 
 	// gamedll hud stuff
 	g_addextension("Ghud_ClearForClient", SV_Ghud_ClearForClient);

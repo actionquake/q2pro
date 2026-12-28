@@ -1677,6 +1677,10 @@ void ClientEndServerFrame (edict_t * ent)
 	if( (ent->client->weapon_attempts > 0) && weapon_framesync )
 		Cmd_Weapon_f (ent);
 
+#ifdef AQTION_EXTENSION
+	SendLaserState (ent);
+#endif
+
 	FrameEndZ( ent );
 
 	if (!FRAMESYNC)
