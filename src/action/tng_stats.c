@@ -118,6 +118,52 @@ static qboolean Stats_HitsOnly(int slot)
 	return slot == MOD_KICK || slot == MOD_GRENADE_IMPACT;
 }
 
+// Is the game on, so that playing time counts? Dead players and the breaks
+// between rounds count. Warmup, timeouts, teams not being ready, waiting for
+// opponents and intermission don't.
+static qboolean Stats_GameOn(void)
+{
+	if (level.intermission_framenum)
+		return false;
+
+	if (!teamplay->value)
+		return CountActivePlayers() > 1;
+
+	if (team_round_going)
+		return true;
+
+	// between rounds; team_game_going is cleared once the next round can't start
+	return team_game_going && (!matchmode->value || TeamsReady());
+}
+
+// Called every frame the game isn't paused
+void Stats_CountPlayTime(void)
+{
+	edict_t *ent;
+	int i;
+
+	if (!Stats_GameOn())
+		return;
+
+	for (i = 0, ent = g_edicts + 1; i < game.maxclients; i++, ent++) {
+		if (!ent->inuse || !ent->client || !ent->client->pers.connected || ent->client->pers.mvdspec)
+			continue;
+
+		if (teamplay->value) {
+			if (ent->client->resp.team == NOTEAM || ent->client->resp.subteam)
+				continue;
+		} else if (ent->client->pers.spectator)
+			continue;
+
+		ent->client->resp.active_frames++;
+	}
+}
+
+int Stats_PlayTime(const gclient_t *cl)
+{
+	return cl->resp.active_frames / HZ;
+}
+
 static qboolean Stats_Counting(void)
 {
 	return !teamplay->value || team_round_going || stats_afterround->value;
@@ -485,9 +531,7 @@ void A_ScoreboardEndLevel (edict_t * ent, edict_t * killer)
 		else
 			accuracy = 0;
 
-		secs = cl->resp.active_frames > 0
-			? cl->resp.active_frames / HZ
-			: (level.framenum - cl->resp.enterframe) / HZ;
+		secs = Stats_PlayTime(cl);
 		if (secs > 0)
 			fpm = (double)cl->resp.score * 60.0 / (double)secs;
 		else
@@ -789,9 +833,7 @@ void G_RegisterScore(void)
 	if (roundbased && game.roundNum > 0) {
 		fragsper = c->resp.score / game.roundNum;
 	} else {
-		sec = c->resp.active_frames > 0
-			? c->resp.active_frames / HZ
-			: (level.framenum - c->resp.enterframe) / HZ;
+		sec = Stats_PlayTime(c);
 		if (!sec)
             sec = 1;
 		fragsper = c->resp.score * 3600 / sec;
@@ -1471,9 +1513,7 @@ void WriteLogEndMatchStats(gclient_t *cl)
 	char msg[1024];
 
 	shots = min( cl->resp.shotsTotal, 9999 );
-	secs = cl->resp.active_frames > 0
-		? cl->resp.active_frames / HZ
-		: (level.framenum - cl->resp.enterframe) / HZ;
+	secs = Stats_PlayTime(cl);
 
 	if (shots)
 			accuracy = (double)cl->resp.hitsTotal * 100.0 / (double)cl->resp.shotsTotal;

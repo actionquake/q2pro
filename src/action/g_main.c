@@ -1434,10 +1434,6 @@ void G_RunFrame (void)
 
 				ClientBeginServerFrame (ent);
 
-				// Matchmode only: other modes keep using connected time for FPM
-				if (matchmode->value && team_game_going && ent->client->resp.team != NOTEAM && !ent->client->resp.subteam)
-					ent->client->resp.active_frames++;
-
 #ifndef NO_BOTS
 				// allow bots to think
 				if(!ent->is_bot)
@@ -1447,6 +1443,8 @@ void G_RunFrame (void)
 
 			G_RunEntity (ent);
 		}
+
+		Stats_CountPlayTime ();
 
 		// see if it is time to end a deathmatch
 		CheckDMRules ();
