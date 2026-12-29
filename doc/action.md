@@ -812,6 +812,8 @@ For this, TNG has two new commands.
 ### Statistics
 To see how well players are doing, we have implemented statistics into TNG. This feature will track various statistics of each player, for example accuracy or frags per minute. Tracked stats include shots fired and hits for all weapons, including punch attacks and grenade throws.
 
+FPM (frags per minute) is based on the time a player has actually been playing, not on how long they have been connected. In the team modes, time counts while the player is on a team, not a substitute, and the game is on. Time spent dead and the normal breaks between rounds count; warmup, timeouts, pauses, waiting for opponents or for teams to be ready, and halftime don't. In deathmatch, time counts for everyone who isn't a spectator while at least two players are in the game. The `Time` column on the scoreboard still shows connected time.
+
 **Commands:**
 - `stats_endmap [0/1]` - when set to 1, this will display the stats scoreboard at the end of the map instead of the normal screen.
 - `stats_afterround [0/1]` - when on (1), this will also record stats for events that happen when a round ends, for example when ff_afterround or FF is on.

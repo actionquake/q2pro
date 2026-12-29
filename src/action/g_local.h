@@ -2047,6 +2047,7 @@ typedef struct
   int ctf_lastfraggedcarrier;
 
   int joined_team;		// last frame # at which the player joined a team
+  int active_frames;		// frames played, see Stats_CountPlayTime
   int lastWave;			//last time used wave
 
   radio_t radio;
@@ -2909,6 +2910,7 @@ typedef struct
 	int team_kills;
 	int streakKillsHighest;
 	int streakHSHighest;
+	int active_frames;
 	int assists;
 	int feed_id;		// stats feed id, taken back on restore
 
@@ -3157,6 +3159,8 @@ void lc_start_request_function(request_t* request);
 // tng_stats.c / g_combat.c -- weapon stat slots and true damage
 int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
 qboolean TrueDmg_On(void);		// use_truedmg
+void Stats_CountPlayTime(void);
+int Stats_PlayTime(const gclient_t *cl);	// seconds played, what FPM is based on
 int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
 int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
 

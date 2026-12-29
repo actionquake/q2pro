@@ -1444,6 +1444,8 @@ void G_RunFrame (void)
 			G_RunEntity (ent);
 		}
 
+		Stats_CountPlayTime ();
+
 		// see if it is time to end a deathmatch
 		CheckDMRules ();
 	}

@@ -1362,6 +1362,7 @@ void Cmd_Ghost_f(edict_t * ent)
 	ent->client->resp.team_kills = ghost->team_kills;
 	ent->client->resp.streakKillsHighest = ghost->streakKillsHighest;
 	ent->client->resp.streakHSHighest = ghost->streakHSHighest;
+	ent->client->resp.active_frames = ghost->active_frames;
 	ent->client->resp.assists = ghost->assists;
 	Feed_Reclaim(ent, ghost->feed_id);
 
