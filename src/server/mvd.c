@@ -1172,6 +1172,12 @@ static bool filter_unicast_data(const edict_t *ent)
         return !memcmp(msg_write.data + 1, "play ", 5);
     }
 
+    // the game's stats feed goes to the dummy and to spectators who asked
+    // for it: record the dummy's copy only, so every demo has it exactly once
+    if (cmd == svc_userstatistic) {
+        return mvd.dummy && ent == mvd.dummy->edict;
+    }
+
     // if there is no dummy client, don't discard anything
     if (!mvd.dummy) {
         return true;

@@ -1564,6 +1564,7 @@ void SpawnEntities (const char *mapname, const char *entities, const char *spawn
 	Gamemode();
 
 	GENERATE_UUID(); // Run this once every time a map loads to generate a unique id for stats (game.matchid)
+	Feed_InitLevel();
 
 #ifndef NO_BOTS
 	// Disconnect bots before we wipe entity data and lose track of is_bot.

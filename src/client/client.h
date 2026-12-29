@@ -555,6 +555,7 @@ extern cvar_t   *cl_gun_z;
 extern cvar_t   *cl_predict;
 extern cvar_t   *cl_predict_crouch;
 extern cvar_t   *cl_footsteps;
+extern cvar_t   *cl_stats_echo;
 extern cvar_t   *cl_noskins;
 extern cvar_t   *cl_kickangles;
 extern cvar_t   *cl_rollhack;

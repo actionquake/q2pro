@@ -93,6 +93,7 @@ void SendScores(void)
 	// Needed to add this here because Matchmode does not call BeginIntermission, but other teamplay modes do call it
 	LOG_MATCH(); // Generates end of game stats
 	LOG_END_MATCH_STATS(); // Generates end of match stats
+	Feed_MatchEnd();
 	CALL_DISCORD_WEBHOOK(MM_MATCH_END_MSG, MATCH_END_MSG, AWARD_NONE);
 	// Stats: Reset roundNum
 	game.roundNum = 0;

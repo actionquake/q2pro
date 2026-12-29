@@ -1452,6 +1452,9 @@ void G_RunFrame (void)
 
 	CheckNeedPass ();
 
+	// stats feed: header for new demos, name/team changes, live counters
+	Feed_Frame ();
+
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();
 
