@@ -898,6 +898,7 @@ void kick_attack (edict_t *ent)
 	vec3_t forward, right;
 	vec3_t offset;
 	int damage = 20, kick = 400, friendlyFire = 0;
+	int prev_health;
 	trace_t tr;
 	vec3_t end;
 	char *genderstr;
@@ -951,6 +952,7 @@ void kick_attack (edict_t *ent)
 		// zucc stop powerful upwards kicking
 		//forward[2] = 0;
 		// glass fx
+		prev_health = tr.ent->health;
 		if (Q_stricmp(tr.ent->classname, "func_explosive") == 0)
 			CGF_SFX_ShootBreakableGlass(tr.ent, ent, &tr, MOD_KICK);
 		else
@@ -979,9 +981,15 @@ void kick_attack (edict_t *ent)
 
 			gi.cprintf(tr.ent, PRINT_HIGH,	"%s kicked your weapon from your hands!\n", ent->client->pers.netname);
 
-		} else if(tr.ent->client && tr.ent->client->ctf_grapple && tr.ent->client->ctf_grapplestate == CTF_GRAPPLE_STATE_FLY) {
-			// hifi: if the player is shooting a grapple, lose it's focus
-			CTFPlayerResetGrapple(tr.ent);
+		} else {
+			// the disarm message above already tells the kicker they connected
+			if (tr.ent->client && tr.ent->health < prev_health)
+				gi.cprintf(ent, PRINT_HIGH, "You kicked %s\n", tr.ent->client->pers.netname);
+
+			if(tr.ent->client && tr.ent->client->ctf_grapple && tr.ent->client->ctf_grapplestate == CTF_GRAPPLE_STATE_FLY) {
+				// hifi: if the player is shooting a grapple, lose it's focus
+				CTFPlayerResetGrapple(tr.ent);
+			}
 		}
 	}
 }
@@ -992,6 +1000,7 @@ void punch_attack(edict_t * ent)
 	vec3_t start, forward, right, offset, end;
 	int damage = 7, kick = 100, friendlyFire = 0;
 	int randmodify;
+	int prev_health;
 	trace_t tr;
 	char *genderstr;
 
@@ -1038,6 +1047,7 @@ void punch_attack(edict_t * ent)
 			if (tr.ent->waterlevel)
 				kick /= 2;
 
+			prev_health = tr.ent->health;
 			T_Damage(tr.ent, ent, ent, forward, tr.endpos, tr.plane.normal,
 				damage, kick, 0, MOD_PUNCH);
 			// Stat add: every punch is a shot, hits only on players
@@ -1064,6 +1074,9 @@ void punch_attack(edict_t * ent)
 				gi.cprintf(tr.ent, PRINT_HIGH, "%s hit your weapon from your hands!\n",
 					ent->client->pers.netname);
 			}
+			// the disarm message above already tells the puncher they connected
+			else if (tr.ent->client && tr.ent->health < prev_health)
+				gi.cprintf(ent, PRINT_HIGH, "You hit %s\n", tr.ent->client->pers.netname);
 			return;
 		}
 	}
