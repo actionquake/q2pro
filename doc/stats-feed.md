@@ -54,9 +54,12 @@ sent.
 - totals: `t` team, `sc` score, `k` kills, `d` deaths, `as` assists, `sh` shots,
   `ht` hits, `dd` raw damage, `tdd` true damage (both always sent, whatever
   `use_truedmg` is), `tk` team kills, `hks` highest kill streak, `hhs` highest
-  headshot streak, `pt` play time (s), `hlh` `hlc` `hls` `hll` `hlkh` `hlkv`
+  headshot streak, `pt` time played (s), `hlh` `hlc` `hls` `hll` `hlkh` `hlkv`
   `hln` hits on head, chest, stomach, legs, kevlar helmet, kevlar vest, no
   location
+- `pt` is the time the player has been playing, not how long they have been
+  connected. FPM is `sc * 60 / pt` (0 if `pt` is 0), the same as `f` in the
+  stats log and FPM on the scoreboard
 - per weapon, number = MOD: `gss#` shots, `gsh#` hits, `gshs#` headshots,
   `gsk#` kills, `gsd#` raw damage, `gstd#` true damage, `gshlh#` `gshlc#`
   `gshls#` `gshll#` `gshlkh#` `gshlkv#` `gshln#` hit locations. Weapons:

@@ -247,7 +247,7 @@ static void Feed_Collect(edict_t *ent, int *v)
 	v[K_TK]   = cl->resp.team_kills;
 	v[K_HKS]  = cl->resp.streakKillsHighest;
 	v[K_HHS]  = cl->resp.streakHSHighest;
-	v[K_PT]   = (level.framenum - cl->resp.enterframe) / HZ;
+	v[K_PT]   = Stats_PlayTime(cl);
 	v[K_HLH]  = cl->resp.hitsLocations[LOC_HDAM];
 	v[K_HLC]  = cl->resp.hitsLocations[LOC_CDAM];
 	v[K_HLS]  = cl->resp.hitsLocations[LOC_SDAM];
