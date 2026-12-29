@@ -413,6 +413,8 @@ void InitGame( void )
 	gi.cvar( "use_truedmg", "0", 0 );		// 1 = scoreboard, sorting, spectator HUD and stats logs use true damage
 	gi.cvar( "assist_mindmg", "40", 0 );	// true damage needed for an assist (an active leg hit always counts)
 	gi.cvar( "assist_msg", "1", 0 );		// assist notice: 0 off, 1 immediately, 2 on own death or round end
+	gi.cvar( "stats_feed", "1", 0 );		// stats feed for MVD demos (tng_feed.c): 0 off, 1 on
+	gi.cvar( "stats_live_ms", "1000", 0 );	// stats feed: live counters at most this often, 0 = round end only
 	scoreboard = gi.cvar( "scoreboard", "", 0 );
 	use_voice = gi.cvar( "use_voice", "1", 0 );	//slicer
 	ppl_idletime = gi.cvar( "ppl_idletime", "15", 0 );

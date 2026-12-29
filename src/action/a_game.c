@@ -1598,6 +1598,7 @@ static void ServerAutoRecordDemo(void){
 	gi.AddCommandString( mvdstring );
 	gi.bprintf( PRINT_HIGH, "Starting MVD recording to file %s-%s.mvd2.gz\n", ltm, filename );
 	is_demo_recording = true;
+	Feed_DemoStarted();	// the demo starts with the stats feed header
 	// JBravo: End MVD2
 }
 

@@ -1445,11 +1445,16 @@ void G_RunFrame (void)
 			G_RunEntity (ent);
 		}
 
+		Stats_CountPlayTime ();
+
 		// see if it is time to end a deathmatch
 		CheckDMRules ();
 	}
 
 	CheckNeedPass ();
+
+	// stats feed: header for new demos, name/team changes, live counters
+	Feed_Frame ();
 
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();

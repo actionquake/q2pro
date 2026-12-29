@@ -369,6 +369,7 @@ typedef struct gclient_s gclient_t;
 #define SPECFL_KILLFEED					BIT(0)
 #define SPECFL_SPECHUD					BIT(1)
 #define SPECFL_SPECHUD_NEW				BIT(2)
+#define SPECFL_STATS					BIT(3)	// userinfo cl_spectatorstats: receive the stats feed (tng_feed.c)
 
 // variable server FPS
 #ifndef NO_FPS
@@ -886,6 +887,8 @@ typedef struct
   // Matchmode carryover scores (persist across map changes)
   int carryover_scores[TEAM_TOP];
   qboolean carryover_active; // true if we're on map 2 with carried-over scores
+
+  int feed_next_id;		// last stats feed id given out since the server started (tng_feed.c)
 }
 game_locals_t;
 
@@ -2012,6 +2015,8 @@ typedef struct
 	ignorelist_t ignorelist;
 	gitem_t *chosenItem2;		// Support for item kit mode
 
+	int feed_id;		// stats feed id, kept across maps while connected; 0 = not given yet (tng_feed.c)
+
 	#if USE_AQTION
 	char steamid[24];
 	char discordid[24];
@@ -2050,6 +2055,7 @@ typedef struct
   int ctf_lastfraggedcarrier;
 
   int joined_team;		// last frame # at which the player joined a team
+  int active_frames;		// frames played, see Stats_CountPlayTime
   int lastWave;			//last time used wave
 
   radio_t radio;
@@ -2912,7 +2918,9 @@ typedef struct
 	int team_kills;
 	int streakKillsHighest;
 	int streakHSHighest;
+	int active_frames;
 	int assists;
+	int feed_id;		// stats feed id, taken back on restore
 
 }
 gghost_t;
@@ -3159,6 +3167,8 @@ void lc_start_request_function(request_t* request);
 // tng_stats.c / g_combat.c -- weapon stat slots and true damage
 int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
 qboolean TrueDmg_On(void);		// use_truedmg
+void Stats_CountPlayTime(void);
+int Stats_PlayTime(const gclient_t *cl);	// seconds played, what FPM is based on
 int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
 int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
 
@@ -3175,3 +3185,19 @@ void RoundDmg_ClearLegs(int vic);			// vic bandaged: forget who hit the legs
 void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg);
 void Assists_Flush(edict_t *ent);			// print held-back assists (assist_msg 2)
 void Assists_FlushAll(void);				// round end
+
+// tng_feed.c -- stats feed (svc_userstatistic lines for MVD demos, doc/stats-feed.md)
+int Feed_Id(edict_t *ent);				// stats feed id, given out on first use
+void Feed_InitLevel(void);				// map start
+void Feed_Frame(void);					// every frame
+void Feed_PlayerBegin(edict_t *ent);	// player entered (after any ghost restore)
+void Feed_PlayerLeft(edict_t *ent);		// player disconnected
+void Feed_Reclaim(edict_t *ent, int id);	// ghost restored: back to the old id
+void Feed_DemoStarted(void);			// TNG started an MVD recording
+void Feed_RoundStart(void);
+void Feed_RoundEnd(int winner);
+void Feed_MatchEnd(void);
+void Feed_FragBegin(edict_t *victim);	// a death is being handled
+void Feed_FragKiller(edict_t *killer, int mod);	// who is credited
+void Feed_FragAssist(edict_t *assister);
+void Feed_FragEnd(void);				// death handled: send the frag line

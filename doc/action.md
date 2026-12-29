@@ -812,6 +812,8 @@ For this, TNG has two new commands.
 ### Statistics
 To see how well players are doing, we have implemented statistics into TNG. This feature will track various statistics of each player, for example accuracy or frags per minute. Tracked stats include shots fired and hits for all weapons, including punch attacks and grenade throws.
 
+FPM (frags per minute) is based on the time a player has actually been playing, not on how long they have been connected. In the team modes, time counts while the player is on a team, not a substitute, and the game is on. Time spent dead and the normal breaks between rounds count; warmup, timeouts, pauses, waiting for opponents or for teams to be ready, and halftime don't. In deathmatch, time counts for everyone who isn't a spectator while at least two players are in the game. The `Time` column on the scoreboard still shows connected time.
+
 **Commands:**
 - `stats_endmap [0/1]` - when set to 1, this will display the stats scoreboard at the end of the map instead of the normal screen.
 - `stats_afterround [0/1]` - when on (1), this will also record stats for events that happen when a round ends, for example when ff_afterround or FF is on.
@@ -987,6 +989,11 @@ The `use_mvd2` cvar controls server-side MVD recording behavior:
 - `use_mvd2 2` — Extended behavior. Recording starts when the **first active player joins** the server, covering **all game modes** — deathmatch, public teamplay, CTF, domination, and matchmode — without requiring `mvd.lua`. For deathmatch servers, recording is skipped if neither `timelimit` nor `fraglimit` is set (to prevent unbounded recordings).
 
 In both modes, recording stops at map change, producing one demo file per map. Demo filenames follow the format `date_time-gamemode-map.mvd2`, or for matchmode: `date_time-team1_vs_team2-map.mvd2`.
+
+The demos can also carry match data for demo parsers:
+
+- `stats_feed [0/1]` - server cvar, default 1. Writes match data (kills, assists, rounds, per-weapon stats) into MVD2 demos for demo parsers. Teamplay only. Players in teams never receive it; spectators can ask for it. See `doc/stats-feed.md`.
+- `stats_live_ms [ms]` - server cvar, default 1000. How often the stats feed sends changed counters during a round. 0 sends them only at round end.
 
 The `mvd.lua` q2admin plugin triggered exclusively on matchmode chat messages ("The round will begin in X seconds!"), so it could never record deathmatch or non-match public servers. Setting `use_mvd2 2` replaces that plugin entirely.
 

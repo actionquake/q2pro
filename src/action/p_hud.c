@@ -153,6 +153,7 @@ void BeginIntermission(edict_t *targ)
 		CTFCalcScores();
 	} else if (teamplay->value) {
 		TallyEndOfLevelTeamScores();
+		Feed_MatchEnd();
 	}
 
 	// Generates stats for non-CTF, Teamplay or Matchmode
