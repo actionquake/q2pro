@@ -1469,6 +1469,14 @@ extern int (*engine_Client_GetProtocol)(edict_t *ent);
 int Client_GetVersion(edict_t *ent);
 int Client_GetProtocol(edict_t *ent);
 
+// Laser dot drawn by the client, same values as in inc/common/protocol.h
+#define svc_setting				24
+#define CLS_PREDICTLASER		14
+#define SVS_LASER				4
+extern int (*engine_Client_GetSetting)(edict_t *ent, int index);
+int Client_GetSetting(edict_t *ent, int index);
+void SendLaserState(edict_t *ent);
+
 extern void(*engine_Ghud_ClearForClient)(edict_t *ent);
 extern int(*engine_Ghud_NewElement)(edict_t *ent, int type);
 extern void(*engine_Ghud_RemoveElement)(edict_t *ent, int i);

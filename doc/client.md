@@ -9,6 +9,7 @@
     - [cl\_fuzzhack](#cl_fuzzhack)
     - [cl\_packetdup](#cl_packetdup)
     - [cl\_instantpacket](#cl_instantpacket)
+    - [cl\_predict\_laser](#cl_predict_laser)
     - [cl\_async](#cl_async)
     - [r\_maxfps](#r_maxfps)
     - [cl\_maxfps](#cl_maxfps)
@@ -339,6 +340,17 @@ hardcoded value of 2 backups per packet is used. Default value is 1.
 Specifies if important events such as pressing ‘+attack’ or ‘+use’ are
 sent to the server immediately, ignoring any rate limits. Default value
 is 1 (enabled).
+
+### cl\_predict\_laser  
+Draws your own laser sight dot where you are aiming right now, instead of
+waiting for the server to move it. Only affects what you see: bullets are
+still handled by the server, and other players and demos get the server's
+dot. Requires protocol 38 and a server that supports it, otherwise the
+server's dot is shown as before. Default value is 1 (enabled).
+
+The view tilts slightly when you run or land, but bullets don't follow that
+tilt. The dot shows where they go, so it may move a little away from the
+crosshair while running.
 
 ### cl\_async  
 Controls rendering frame rate and physics frame rate separation. Default
