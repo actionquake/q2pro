@@ -36,6 +36,7 @@ extension_func_t *g_extension_funcs;
 // declare engine trap pointers, to make the compiler happy
 int(*engine_Client_GetVersion)(edict_t *ent);
 int(*engine_Client_GetProtocol)(edict_t *ent);
+int(*engine_Client_GetSetting)(edict_t *ent, int index);
 
 void(*engine_Ghud_ClearForClient)(edict_t *ent);
 int(*engine_Ghud_NewElement)(edict_t *ent, int type);
@@ -340,6 +341,15 @@ int Client_GetProtocol(edict_t *ent)
 		return 34;
 
 	return engine_Client_GetProtocol(ent);
+}
+
+// 0 on engines that don't have it
+int Client_GetSetting(edict_t *ent, int index)
+{
+	if (!engine_Client_GetSetting)
+		return 0;
+
+	return engine_Client_GetSetting(ent, index);
 }
 
 

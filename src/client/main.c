@@ -27,6 +27,7 @@ cvar_t  *cl_stats_echo;
 cvar_t  *cl_timeout;
 cvar_t  *cl_predict;
 cvar_t  *cl_predict_crouch;
+cvar_t  *cl_predict_laser;
 cvar_t  *cl_gun;
 cvar_t  *cl_gunalpha;
 cvar_t  *cl_gunfov;
@@ -254,6 +255,18 @@ static void CL_UpdatePredictSetting(void)
     MSG_WriteByte(clc_setting);
     MSG_WriteShort(CLS_NOPREDICT);
     MSG_WriteShort(!cl_predict->integer);
+    MSG_FlushTo(&cls.netchan.message);
+}
+
+static void CL_UpdatePredictLaserSetting(void)
+{
+    if (cls.netchan.protocol != PROTOCOL_VERSION_AQTION) {
+        return;
+    }
+
+    MSG_WriteByte(clc_setting);
+    MSG_WriteShort(CLS_PREDICTLASER);
+    MSG_WriteShort(cl_predict_laser->integer > 0);
     MSG_FlushTo(&cls.netchan.message);
 }
 
@@ -1747,6 +1760,7 @@ void CL_Begin(void)
     CL_UpdatePredictSetting();
     CL_UpdateRecordingSetting();
     CL_UpdateFlaresSetting();
+    CL_UpdatePredictLaserSetting();
 }
 
 /*
@@ -2645,6 +2659,12 @@ static void cl_updaterate_changed(cvar_t *self)
 }
 #endif
 
+static void cl_predict_laser_changed(cvar_t *self)
+{
+    memset(&cl.laser, 0, sizeof(cl.laser));
+    CL_UpdatePredictLaserSetting();
+}
+
 static void cl_flares_changed(cvar_t *self)
 {
     CL_UpdateFlaresSetting();
@@ -2770,6 +2790,8 @@ static void CL_InitLocal(void)
     cl_predict = Cvar_Get("cl_predict", "1", 0);
     cl_predict->changed = cl_predict_changed;
 	cl_predict_crouch = Cvar_Get("cl_predict_crouch", "1", 0);
+    cl_predict_laser = Cvar_Get("cl_predict_laser", "1", CVAR_ARCHIVE);
+    cl_predict_laser->changed = cl_predict_laser_changed;
     cl_kickangles = Cvar_Get("cl_kickangles", "1", CVAR_CHEAT);
     cl_warn_on_fps_rounding = Cvar_Get("cl_warn_on_fps_rounding", "1", 0);
     cl_maxfps = Cvar_Get("cl_maxfps", "62", 0);

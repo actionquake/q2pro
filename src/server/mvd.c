@@ -1167,6 +1167,11 @@ static bool filter_unicast_data(const edict_t *ent)
 {
     int cmd = msg_write.data[0];
 
+    // laser state is only for the player who asked for it
+    if (cmd == svc_setting) {
+        return false;
+    }
+
     // discard any stufftexts, except of play sound hacks
     if (cmd == svc_stufftext) {
         return !memcmp(msg_write.data + 1, "play ", 5);

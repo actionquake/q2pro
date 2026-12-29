@@ -440,6 +440,9 @@ typedef enum {
     CLS_NOPREDICT,
     CLS_NOFLARES,
 
+    // AQtion specific
+    CLS_PREDICTLASER,       // draws its own laser dot, wants SVS_LASER
+
     CLS_MAX
 } clientSetting_t;
 
@@ -449,8 +452,15 @@ typedef enum {
     SVS_FPS,
 	SVS_VIEW_LOW,
 	SVS_VIEW_HIGH,
+    SVS_LASER,              // see LASER_* below, 0 = no laser
     SVS_MAX
 } serverSetting_t;
+
+// SVS_LASER bits (built in SendLaserState, src/action/a_cmds.c)
+#define LASER_ENTITY(x) ((x) & 8191)                    // the server's own dot
+#define LASER_STYLE(x)  (((x) >> 13) & 3)               // 0 center, 1 classic, 2 classic high
+#define LASER_KICK(x)   (((x) >> 15) & 511)             // weapon ride up, 0.1 degrees
+#define LASER_MODEL(x)  (((unsigned)(x) >> 24) & 255)
 
 // Q2PRO frame flags sent by the server
 // only SUPPRESSCOUNT_BITS can be used

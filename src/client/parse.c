@@ -1373,6 +1373,9 @@ static void CL_ParseSetting(void)
 		cl.view_predict = 1;
 		cl.view_high = value;
 		break;
+    case SVS_LASER:
+        CL_ParseLaserState(value);
+        break;
     default:
         break;
     }
