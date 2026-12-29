@@ -40,6 +40,10 @@ static byte     buttondown[256 / 8];
 
 static bool     key_overstrike;
 
+// US layout character of the last key press if it may produce text, 0 if the
+// press was used for something else (bind, console toggle, menu key binding)
+static int      key_text;
+
 typedef struct {
     const char  *name;
     int         keynum;
@@ -534,6 +538,7 @@ void Key_Init(void)
 
     K(INS);
     K(DEL);
+    K(102ND);
     K(PGDN);
     K(PGUP);
     K(HOME);
@@ -599,6 +604,17 @@ void Key_Init(void)
     Cmd_Register(c_keys);
 }
 
+static void Key_TypeChar(int key)
+{
+    if (cls.key_dest & KEY_CONSOLE) {
+        Char_Console(key);
+    } else if (cls.key_dest & KEY_MENU) {
+        UI_CharEvent(key);
+    } else if (cls.key_dest & KEY_MESSAGE) {
+        Char_Message(key);
+    }
+}
+
 /*
 ===================
 Key_Event
@@ -616,6 +632,10 @@ void Key_Event(unsigned key, bool down, unsigned time)
 
     Com_DDDPrintf("%u: %c%s\n", time,
                   down ? '+' : '-', Key_KeynumToString(key));
+
+    if (down) {
+        key_text = 0;
+    }
 
     // hack for menu key binding
     if (key_wait_cb && down && !key_wait_cb(key_wait_arg, key)) {
@@ -763,12 +783,30 @@ void Key_Event(unsigned key, bool down, unsigned time)
         return;     // other subsystems only care about key down events
     }
 
+    // Windows reports AltGr as Ctrl + right Alt. It types characters on many
+    // layouts, don't mistake it for a Ctrl or Alt shortcut.
+    if (vid && vid->text_events && key >= 32 && key < 127 &&
+        Key_IsDown(K_CTRL) && Key_IsDown(K_RALT)) {
+        key_text = key;
+        return;
+    }
+
     if (cls.key_dest & KEY_CONSOLE) {
         Key_Console(key);
     } else if (cls.key_dest & KEY_MENU) {
         UI_KeyEvent(key, down);
     } else if (cls.key_dest & KEY_MESSAGE) {
         Key_Message(key);
+    }
+
+    // the video driver follows up with the character this key types, if any.
+    // keypad is still handled below, it types digits regardless of Num Lock.
+    if (vid && vid->text_events && (key < K_KP_HOME || key > K_KP_MULTIPLY)) {
+        key_text = key;
+        if (Key_IsDown(K_SHIFT)) {
+            key_text = keyshift[key];
+        }
+        return;
     }
 
     if (Key_IsDown(K_CTRL) || Key_IsDown(K_ALT)) {
@@ -832,13 +870,34 @@ void Key_Event(unsigned key, bool down, unsigned time)
         key = keyshift[key];
     }
 
-    if (cls.key_dest & KEY_CONSOLE) {
-        Char_Console(key);
-    } else if (cls.key_dest & KEY_MENU) {
-        UI_CharEvent(key);
-    } else if (cls.key_dest & KEY_MESSAGE) {
-        Char_Message(key);
+    Key_TypeChar(key);
+}
+
+/*
+===================
+Key_CharEvent
+
+Called by video drivers that set text_events, after Key_Event, with the
+Unicode character the key press types on the user's keyboard layout.
+===================
+*/
+void Key_CharEvent(int key)
+{
+    if (!key_text) {
+        return;
     }
+
+    // There are no glyphs for Greek, Cyrillic, Hebrew, etc. Type what the key
+    // has on US layout, so that console is usable without switching layouts.
+    if (key >= 0x370 && key < 0x1e00) {
+        key = key_text;
+    }
+
+    if (key < 32 || key >= 127) {
+        return;
+    }
+
+    Key_TypeChar(key);
 }
 
 /*

@@ -179,6 +179,7 @@ static bool egl_probe(void)
 
 const vid_driver_t vid_win32egl = {
     .name = "win32egl",
+    .text_events = true,
 
     .probe = egl_probe,
     .init = egl_init,
