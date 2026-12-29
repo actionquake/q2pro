@@ -1214,6 +1214,7 @@ void killPlayer( edict_t *ent, qboolean suicidePunish )
 			PrintDeathMessage( deathmsg, ent );
 			
 			if (team_round_going || !OnSameTeam( ent, ent->client->attacker )) {
+				Feed_FragBegin( ent );	// the frag line is sent once player_die has run
 				Add_Frag( ent->client->attacker, MOD_SUICIDE );
 				Add_Assists( ent, ent->client->attacker, deathmsg );
 				Subtract_Frag( ent );
@@ -2443,6 +2444,8 @@ void StartRound (void)
 	timeout_requested = false;
 	timeout_granted = false;
 	level.timeoutFrames = 0;
+
+	Feed_RoundStart();
 }
 
 // Per-player round summary: "nick dealt (taken)" for each enemy where real health came off either way,
@@ -2906,6 +2909,7 @@ int WonGame (int winner)
 
 	Assists_FlushAll();
 	PrintRoundDamage();
+	Feed_RoundEnd(winner);
 
 	if (CheckTimelimit())
 		return 1;

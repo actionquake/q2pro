@@ -23,6 +23,7 @@ cvar_t  *rcon_address;
 
 cvar_t  *cl_noskins;
 cvar_t  *cl_footsteps;
+cvar_t  *cl_stats_echo;
 cvar_t  *cl_timeout;
 cvar_t  *cl_predict;
 cvar_t  *cl_predict_crouch;
@@ -2762,6 +2763,7 @@ static void CL_InitLocal(void)
     cl_gun_y = Cvar_Get("cl_gun_y", "0", 0);
     cl_gun_z = Cvar_Get("cl_gun_z", "0", 0);
     cl_footsteps = Cvar_Get("cl_footsteps", "1", 0);
+    cl_stats_echo = Cvar_Get("cl_stats_echo", "0", 0);	// print the server's stats feed lines (svc_userstatistic)
     cl_footsteps->changed = cl_footsteps_changed;
     cl_noskins = Cvar_Get("cl_noskins", "0", 0);
     cl_noskins->changed = cl_noskins_changed;

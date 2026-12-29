@@ -407,6 +407,8 @@ void Add_Frag(edict_t * ent, int mod)
 	if (in_warmup)
 		return;
 
+	Feed_FragKiller(ent, mod);
+
 	ent->client->resp.kills++;
 	// Weapon kills: guns, grenade (incl. held), punch, kick, grenade bonk
 	if (Stats_GunSlot(mod)) {
@@ -921,6 +923,7 @@ void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg)
 		cl->resp.assists++;
 		cl->resp.streakAssists++;
 		cl->resp.roundAssists++;
+		Feed_FragAssist(ent);
 
 		if (mode <= 0 || ent->is_bot)
 			continue;
@@ -1033,6 +1036,7 @@ void Add_TeamKill(edict_t * attacker)
 		return;
 	}
 
+	Feed_FragKiller(attacker, 0);
 	attacker->client->resp.team_kills++;
 	// Because the stricter team kill was incremented, lower team_wounds
 	// by amount inflicted in last attack (i.e., no double penalty).
@@ -1168,6 +1172,9 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 
 	// assist_msg 2: this player's held-back assists, before their death resets the count
 	Assists_Flush(self);
+
+	// stats feed: the frag line is sent after this, from player_die
+	Feed_FragBegin(self);
 
 	self->client->resp.ctf_capstreak = 0;
 	self->client->resp.dom_capstreak = 0;
@@ -1989,6 +1996,7 @@ void player_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage
 		LookAtKiller(self, inflictor, attacker);
 		self->client->ps.pmove.pm_type = PM_DEAD;
 		ClientObituary(self, inflictor, attacker);
+		Feed_FragEnd();
 		if (ctf->value)
 			CTFFragBonuses(self, inflictor, attacker);
 
@@ -3707,6 +3715,8 @@ STAT_BOT_CHECK();
 	if (!ent->is_bot && use_ghosts->value == 2 && Ghost_Exist(ent))
 		Cmd_Ghost_f(ent);
 
+	Feed_PlayerBegin(ent);
+
 
 	if (!level.intermission_framenum) {
 		if (!teamplay->value && ent->solid == SOLID_NOT) {
@@ -3873,6 +3883,12 @@ void ClientUserinfoChanged(edict_t *ent, char *userinfo)
 	}
 #endif
 
+	// stats feed for spectators (tng_feed.c): userinfo only, set once by bots/tools
+	s = Info_ValueForKey(userinfo, "cl_spectatorstats");
+	if (atoi(s))
+		client->pers.spec_flags |= SPECFL_STATS;
+	else
+		client->pers.spec_flags &= ~SPECFL_STATS;
 
 #ifdef AQTION_EXTENSION
 	if (!HAS_CVARSYNC(ent)) // only do these cl cvars if cvarsync isn't a thing, since it's much better than userinfo
@@ -4062,6 +4078,7 @@ void ClientDisconnect(edict_t * ent)
 	// restore puts the player back on their team
 	if( use_ghosts->value )
 		CreateGhost( ent );
+	Feed_PlayerLeft( ent );
 
 	MM_LeftTeam( ent );
 	if (esp->value)		
@@ -4184,6 +4201,7 @@ void CreateGhost(edict_t * ent)
 	ghost->streakKillsHighest = ent->client->resp.streakKillsHighest;
 	ghost->streakHSHighest = ent->client->resp.streakHSHighest;
 	ghost->assists = ent->client->resp.assists;
+	ghost->feed_id = ent->client->pers.feed_id;
 
 	// Teamplay variables
 	if (teamplay->value) {

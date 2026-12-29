@@ -1633,7 +1633,9 @@ void CL_ParseServerMessage(void)
 			char key[MAX_STRING_CHARS];
 
 			MSG_ReadString(key, sizeof(key));
-			MSG_ReadLong(); // Reki - unused for now, can be used to network end of game statistics to players
+			MSG_ReadLong(); // format version of the game's stats feed line
+			if (cl_stats_echo->integer)
+				Com_Printf("[stat] %s\n", key);
 			
 			continue;
 
