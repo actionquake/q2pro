@@ -1284,11 +1284,12 @@ static void Ghost_Address(const char *ip, char *out, size_t size)
 Ghost_Find
 
 The one rule for "this is the same player", used by CreateGhost, the ghost
-command and use_ghosts 2. The address must always match, without the port.
-Then the SteamID decides when both sides have one (so a name change is fine,
-and two Steam players sharing an address never match each other), otherwise
-the name. The SteamID comes from the client's userinfo and is not verified,
-so it never counts without the address.
+command and use_ghosts 2 (and through them the stats feed id). The address
+must always match, without the port. Then the SteamID decides when both
+sides have one (so a name change is fine, and two Steam players sharing an
+address never match each other), otherwise the name. The SteamID comes
+from the client's userinfo and is not verified, so it never counts without
+the address.
 */
 gghost_t *Ghost_Find(edict_t *ent)
 {
@@ -1362,6 +1363,7 @@ void Cmd_Ghost_f(edict_t * ent)
 	ent->client->resp.streakKillsHighest = ghost->streakKillsHighest;
 	ent->client->resp.streakHSHighest = ghost->streakHSHighest;
 	ent->client->resp.assists = ghost->assists;
+	Feed_Reclaim(ent, ghost->feed_id);
 
 	if (teamplay->value && ghost->team && ghost->team != ent->client->resp.team)
 			JoinTeam( ent, ghost->team, 1 );
