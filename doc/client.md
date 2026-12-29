@@ -262,6 +262,7 @@
     - [vid\_restart](#vid_restart)
     - [fs\_restart](#fs_restart)
     - [stain \<radius\>](#stain-radius)
+    - [sky \<name\> \[rotate\] \[x y z\]](#sky-name-rotate-x-y-z)
     - [r\_reload](#r_reload)
     - [passive](#passive)
     - [serverstatus \[address\]](#serverstatus-address)
@@ -1132,8 +1133,14 @@ disabled, ‘gl\_round\_down’, ‘gl\_picmip’ cvars have no effect on skins.
 Default value is 1 (downsampling enabled).
 
 ### gl\_drawsky  
-Enable skybox texturing. 0 means to draw sky box in solid black color.
-Default value is 1 (enabled).
+Enable skybox texturing. Default value is 1.
+
+-   0 — draw sky box in solid black color
+
+-   1 — draw sky box set by the map
+
+-   any other name — always draw this sky box instead of the one set by
+    the map, e.g. ‘gl\_drawsky drksky’
 
 ### gl\_waterwarp  
 Enable screen warping effect when underwater. Only effective when using
@@ -2218,6 +2225,13 @@ etc), restart the file system and reload the current level.
 Leaves a bloodstain on the surfaces around the camera. *radius* is in
 world units and is multiplied by ‘gl\_stain\_scale’. Requires
 ‘gl\_stainmaps’ to be enabled. Useful for testing.
+
+### sky \<name\> \[rotate\] \[x y z\]  
+Draw sky box *name* instead of the one set by the map, until the next
+map load or video restart. *rotate* is rotation speed in degrees per
+second around axis *x y z* (default 0 0 1). Empty *name* (‘sky ""’)
+goes back to the map sky, or to ‘gl\_drawsky’ if it holds a sky name.
+To keep a sky permanently, use ‘gl\_drawsky’ instead.
 
 ### r\_reload  
 Flush and reload all media registered by the renderer (textures and

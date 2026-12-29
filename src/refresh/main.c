@@ -2054,6 +2054,8 @@ static void gl_modulate_changed(cvar_t *self)
 // ugly hack to reset sky
 static void gl_drawsky_changed(cvar_t *self)
 {
+    // any non-numeric value is a sky name, see CL_SetSky
+    gl_static.drawsky = self->integer || (self->string[0] && !COM_IsFloat(self->string));
     if (gl_static.world.cache)
         CL_SetSky();
 }
@@ -2124,7 +2126,7 @@ static void GL_Register(void)
     gl_znear = Cvar_Get("gl_znear", "2", CVAR_CHEAT);
     gl_drawworld = Cvar_Get("gl_drawworld", "1", CVAR_CHEAT);
     gl_drawentities = Cvar_Get("gl_drawentities", "1", CVAR_CHEAT);
-    gl_drawsky = Cvar_Get("gl_drawsky", "1", 0);
+    gl_drawsky = Cvar_Get("gl_drawsky", "1", CVAR_ARCHIVE);
     gl_drawsky->changed = gl_drawsky_changed;
     gl_showtris = Cvar_Get("gl_showtris", "0", CVAR_CHEAT);
     gl_showedges = Cvar_Get("gl_showedges", "0", CVAR_CHEAT); //rekkie -- gl_showedges
@@ -2160,6 +2162,7 @@ static void GL_Register(void)
 
     gl_lightmap_changed(NULL);
     gl_modulate_entities_changed(NULL);
+    gl_drawsky_changed(gl_drawsky);
     gl_swapinterval_changed(gl_swapinterval);
 
     Cmd_AddCommand("strings", GL_Strings_f);

@@ -115,6 +115,7 @@ typedef struct {
     GLenum          samples_passed;
     GLbitfield      stencil_buffer_bit;
     float           entity_modulate;
+    bool            drawsky;
     float           bloom_sigma;
     uint32_t        inverse_intensity_33;
     uint32_t        inverse_intensity_66;

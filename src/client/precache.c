@@ -341,6 +341,7 @@ void CL_RegisterVWepModels(void)
 =================
 CL_SetSky
 
+Uses sky set by the server, unless gl_drawsky holds a sky name.
 =================
 */
 void CL_SetSky(void)
@@ -348,6 +349,14 @@ void CL_SetSky(void)
     float       rotate = 0;
     int         autorotate = 1;
     vec3_t      axis;
+    const char  *name = Cvar_VariableString("gl_drawsky");
+
+    // user's preferred sky, not rotating (same as `sky <name>')
+    if (*name && !COM_IsFloat(name)) {
+        VectorSet(axis, 0, 0, 1);
+        R_SetSky(name, 0, true, axis);
+        return;
+    }
 
     if (cl.csr.extended)
         sscanf(cl.configstrings[CS_SKYROTATE], "%f %d", &rotate, &autorotate);
