@@ -3761,6 +3761,7 @@ void ClientBegin(edict_t * ent)
 	ent->client = game.clients + (ent - g_edicts - 1);
 
 	ClientBeginDeathmatch(ent);
+	Aimlog_ClientBegin(ent);
 }
 
 /*
@@ -3813,6 +3814,7 @@ void ClientUserinfoChanged(edict_t *ent, char *userinfo)
 		}
 		strcpy(client->pers.netname, tnick);
 	}
+	Aimlog_ClientInfo(ent);
   
 	if (client->pers.mvdspec) {
 		client->pers.spectator = true;
@@ -4059,6 +4061,8 @@ void ClientDisconnect(edict_t * ent)
 	if (!ent->client)
 		return;
 
+	Aimlog_ClientDisconnect(ent);
+
 	/* Only fire the captain-disconnect broadcast for actual captains.
 	 * Previously this ran for every disconnect from an esp+matchmode game,
 	 * including spectators (resp.team == NOTEAM), which would read
@@ -4302,6 +4306,8 @@ void ClientThink(edict_t * ent, usercmd_t * ucmd)
 	level.current_entity = ent;
 	client = ent->client;
 	
+	Aimlog_Cmd(ent, ucmd);
+
 	client->antilag_state.curr_timestamp += (float)ucmd->msec / 1000; // antilag needs sub-server-frame timestamps
 
 	if (level.intermission_framenum) {

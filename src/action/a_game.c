@@ -1599,6 +1599,7 @@ static void ServerAutoRecordDemo(void){
 	strftime( ltm, 64, "%Y%m%d-%H%M%S", now );
 	Q_snprintf( mvdstring, sizeof(mvdstring), "mvdrecord -z %s-%s\n", ltm, filename );
 	gi.AddCommandString( mvdstring );
+	Aimlog_DemoStart( va("%s-%s", ltm, filename) );
 	gi.bprintf( PRINT_HIGH, "Starting MVD recording to file %s-%s.mvd2.gz\n", ltm, filename );
 	is_demo_recording = true;
 	Feed_DemoStarted();	// the demo starts with the stats feed header
@@ -1650,6 +1651,7 @@ void StopAutoRecordDemo(void){
 
 	gi.AddCommandString( "mvdstop\n" );
 	is_demo_recording = false;
+	Aimlog_DemoStop();
 }
 void ReadLrconConfig(void)
 {
