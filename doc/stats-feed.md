@@ -41,7 +41,7 @@ sent.
 
 | Record | When | Keys |
 |---|---|---|
-| `gamematch` | map start, right after the game starts an MVD recording, every round start, and whenever a team name changes | `v` format version, `mid` match id (UUID per map load), `m` map, `gm` game mode, `gmf` game mode flags, `n1` `n2` (`n3` with 3 teams) team names, quoted like `pmap` names. Team names can change mid-map (`teamname`, captain changes, `sv t1name`); the latest `gamematch` is current |
+| `gamematch` | map start, right after the game starts an MVD recording, every round start, whenever a team name changes, and after `resetscores` | `v` format version, `mid` match id (UUID, new for every map load and every `resetscores`), `m` map, `gm` game mode, `gmf` game mode flags, `n1` `n2` (`n3` with 3 teams) team names, quoted like `pmap` names. Team names can change mid-map (`teamname`, captain changes, `sv t1name`); the latest `gamematch` is current |
 | `pmap` | player enters, leaves, changes name or team; every round start | `p` stats id, `c` client slot (`-1` = left), `n` name, `t` team |
 | `rs` | round start | `r` round, `gt` match time (s) |
 | `re` | round end | `r`, `gt`, `wt` winning team (0 = tie), `t1` `t2` `t3` team scores. With `mm_carryover 1` the scores on the second map include the first map, unlike the `gamematch` row in the stats log |
@@ -76,6 +76,14 @@ their final numbers, the same as the `matchstats` row in the stats log.
 teamkill takes one off. Counting `frag` lines therefore does not give `k`;
 take totals from `matchstats`. Every scored death has exactly one `frag` line,
 so `frag` lines per victim do add up to `d`.
+
+## Score resets
+
+`resetscores` (console, match admin or captains) starts a new match in the same
+demo: a `gamematch` with a new `mid`, all `pmap` lines and `matchstats` with
+zeroed totals. Rounds start at 1 again and `gt` at 0. Everything before it
+belongs to the old `mid`, which never gets a `gamematch` row in the stats log.
+When a demo has more than one `mid`, the last one is the match that counted.
 
 ## Stats ids
 
