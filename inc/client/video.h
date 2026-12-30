@@ -21,6 +21,8 @@ with this program; if not, write to the Free Software Foundation, Inc.,
 typedef struct {
     const char *name;
 
+    bool text_events;   // calls Key_CharEvent for typed characters
+
     bool (*probe)(void);
     bool (*init)(void);
     void (*shutdown)(void);

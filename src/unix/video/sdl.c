@@ -303,6 +303,8 @@ static bool init(void)
 
     SDL_SetWindowMinimumSize(sdl.window, 320, 240);
 
+    SDL_StartTextInput();
+
     SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(q2icon_bits, q2icon_width, q2icon_height,
                                                            1, q2icon_width / 8, SDL_PIXELFORMAT_INDEX1LSB);
     if (icon) {
@@ -432,6 +434,34 @@ static void key_event(SDL_KeyboardEvent *event)
     Key_Event2(key, event->state, event->timestamp);
 }
 
+static void text_event(const SDL_TextInputEvent *event)
+{
+    const byte *s = (const byte *)event->text;
+
+#ifdef __APPLE__
+    // Option types characters on macOS
+    if (SDL_GetModState() & (KMOD_CTRL | KMOD_GUI))
+        return;
+#else
+    if (SDL_GetModState() & (KMOD_CTRL | KMOD_LALT))
+        return;
+    // right Alt + letter shortcut, on layouts that have no AltGr
+    if (SDL_GetModState() & KMOD_RALT && Q_isalpha(*s))
+        return;
+#endif
+
+    while (*s) {
+        if (*s < 128) {
+            Key_CharEvent(*s++);
+        } else if ((s[0] & 0xe0) == 0xc0 && (s[1] & 0xc0) == 0x80) {
+            Key_CharEvent((s[0] & 0x1f) << 6 | (s[1] & 0x3f));
+            s += 2;
+        } else {
+            s++;    // no use for anything above U+07FF
+        }
+    }
+}
+
 static void mouse_button_event(SDL_MouseButtonEvent *event)
 {
     unsigned key;
@@ -494,6 +524,9 @@ static void pump_events(void)
         case SDL_KEYDOWN:
         case SDL_KEYUP:
             key_event(&event.key);
+            break;
+        case SDL_TEXTINPUT:
+            text_event(&event.text);
             break;
         case SDL_MOUSEMOTION:
             if (sdl.win_width && sdl.win_height)
@@ -566,6 +599,7 @@ static bool probe(void)
 
 const vid_driver_t vid_sdl = {
     .name = "sdl",
+    .text_events = true,
 
     .probe = probe,
     .init = init,
