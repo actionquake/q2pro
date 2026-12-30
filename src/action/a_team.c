@@ -3084,8 +3084,8 @@ int CheckTeamRules (void)
 						VectorCopy( capturepoint->s.angles, level.poi_angle );
 					}
 
-					// move all spectators to the capture point
-					for (i = 0, ent = g_edicts + 1; i < game.maxclients; i++, ent++)
+					// move all spectators to the capture point, if there is one
+					for (i = 0, ent = g_edicts + 1; capturepoint && i < game.maxclients; i++, ent++)
 					{
 						if (!ent->inuse || !ent->client || ent->is_bot)
 							continue;

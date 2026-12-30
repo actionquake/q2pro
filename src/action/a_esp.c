@@ -488,7 +488,7 @@ void EspMakeCapturePoint(edict_t *flag)
 		flag->obj_arrow->movetype = MOVETYPE_NOCLIP;
 		flag->obj_arrow->classname = "ind_arrow_objective";
 		flag->obj_arrow->owner = flag;
-		flag->obj_arrow->s.effects |= RF_INDICATOR | RF_GLOW;
+		flag->obj_arrow->s.renderfx = RF_INDICATOR | RF_GLOW;
 		flag->obj_arrow->s.modelindex = level.model_arrow;
 
 		VectorCopy(flag->s.origin, flag->obj_arrow->s.origin);
