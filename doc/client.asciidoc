@@ -756,8 +756,11 @@ gl_downsample_skins::
     Default value is 1 (downsampling enabled).
 
 gl_drawsky::
-    Enables skybox texturing. 0 means to draw sky in solid black color.
-    Default value is 1 (enabled).
+    Enables skybox texturing. Default value is 1.
+      - 0 — draw sky in solid black color
+      - 1 — draw sky set by the map
+      - any other name — always draw this sky instead of the one set by the
+        map, e.g. ‘gl_drawsky drksky’
 
 gl_cubemaps::
     Enables use of cubemaps for skybox drawing. Cubemaps allow multiple skybox
@@ -1740,6 +1743,13 @@ stain <radius>::
     Leaves a bloodstain on the surfaces around the camera. _radius_ is in world
     units and is multiplied by ‘gl_stain_scale’. Requires ‘gl_stainmaps’ to be
     enabled. Useful for testing.
+
+sky <name> [rotate] [x y z]::
+    Draw sky box _name_ instead of the one set by the map, until the next map
+    load or video restart. _rotate_ is rotation speed in degrees per second
+    around axis _x y z_ (default 0 0 1). Empty _name_ (‘sky ""’) goes back to
+    the map sky, or to ‘gl_drawsky’ if it holds a sky name. To keep a sky
+    permanently, use ‘gl_drawsky’ instead.
 
 r_reload::
     Flush and reload all media registered by the renderer (textures and models).
