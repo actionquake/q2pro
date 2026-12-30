@@ -397,6 +397,7 @@ static bool wgl_probe(void)
 
 const vid_driver_t vid_win32wgl = {
     .name = "win32wgl",
+    .text_events = true,
 
     .probe = wgl_probe,
     .init = wgl_init,
