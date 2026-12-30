@@ -552,7 +552,7 @@ We have added the extra 'punch' attack, which basically is a weaker version of a
     - `punch` - this will preform a punch
 
 ### Sniper Zooming
-The `lens` command is in TNG and offers increased control over the zooming of the sniper rifle. Zoom sensitivity can be adjusted based on the zoom level with these client cvars.  Any `cl_zoom_xx` value set to `0` will not change the sensitivity for that zoom level.  For example, if you have 2x set to `4` and 4x set to `0`, 4x will also be `4` since it is not changing from 2x's setting.  Zooming all the way back out will restore your original sensitivity setting.
+The `lens` command is in TNG and offers increased control over the zooming of the sniper rifle. Zoom sensitivity can be adjusted based on the zoom level with these client cvars.  Any `cl_zoom_xx` value set to `0` uses your normal `sensitivity` at that zoom level.  For example, if you have 2x set to `4` and 4x set to `0`, 4x will use your normal `sensitivity`.  The `sensitivity` cvar itself is never changed by zooming.  If `m_autosens` is also enabled, its scaling is applied on top of these values.
 
 #### Cvars
 - Server cvars:
