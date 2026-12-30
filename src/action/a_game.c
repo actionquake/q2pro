@@ -217,9 +217,17 @@ void ReadMOTDFile(void)
 	fclose(motd_file);
 }
 
+// Is auto_menu about to open a menu over whatever is centerprinted now?
+// Without teams or dm_choose there is no menu to open.
+static qboolean AutoMenuPending(edict_t *ent)
+{
+	return auto_menu->value && !ent->client->pers.menu_shown &&
+		(teamplay->value || dm_choose->value);
+}
+
 void _PrintGameMsgToClient(char* msg, edict_t* ent)
 {
-	if (!auto_menu->value || ent->client->pers.menu_shown) {
+	if (!AutoMenuPending(ent)) {
 		gi.centerprintf(ent, "%s", msg);
 	} else {
 		gi.cprintf(ent, PRINT_LOW, "%s", msg);
@@ -705,15 +713,10 @@ void PrintMOTD(edict_t * ent)
 	}
 
 	// Print the MOTD
-	if (auto_menu->value == 2) {
+	if (auto_menu->value == 2 || !AutoMenuPending(ent))
 		gi.centerprintf(ent, "%s", msg_buf);
-	} else {
-       if (!auto_menu->value || ent->client->pers.menu_shown) {
-               gi.centerprintf(ent, "%s", msg_buf);
-       } else {
-               gi.cprintf(ent, PRINT_LOW, "%s", msg_buf);
-       }
-	}
+	else
+		gi.cprintf(ent, PRINT_LOW, "%s", msg_buf);
 }
 
 // stuffcmd: forces a player to execute a command.
