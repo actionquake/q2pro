@@ -387,13 +387,18 @@ qboolean Pickup_Weapon(edict_t* ent, edict_t* other)
 		return true;
 
 	case KNIFE_NUM:
-		if (other->client->inventory[index] < other->client->knife_max)
-		{
-			other->client->inventory[index]++;
-			return true;
-		}
+		if (other->client->inventory[index] >= other->client->knife_max)
+			return false;
 
-		return false;
+		other->client->inventory[index]++;
+		if (!(ent->spawnflags & (DROPPED_ITEM | DROPPED_PLAYER_ITEM)))
+		{
+			if (DMFLAGS(DF_WEAPONS_STAY))
+				ent->flags |= FL_RESPAWN;
+			else
+				SetRespawn(ent, ammo_respawn->value);
+		}
+		return true;
 
 	case GRENADE_NUM:
 		if (!(gameSettings & GS_DEATHMATCH) && ctf->value != 2 && !band && !(grenade_drop->value))

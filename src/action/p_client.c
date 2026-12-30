@@ -3726,11 +3726,9 @@ STAT_BOT_CHECK();
 		PrintMOTD(ent);
 	}
 
-	if(game.bot_count > 0){
-		char msg[128];
-		Q_snprintf(msg, sizeof(msg), "** This server contains BOTS for you to play with until real players join up!  Enjoy! **");
-		gi.centerprintf(ent, "%s", msg);
-	}
+	// not a centerprint, that would replace the MOTD
+	if (game.bot_count > 0)
+		gi.cprintf(ent, PRINT_HIGH, "** This server contains BOTS for you to play with until real players join up!  Enjoy! **\n");
 
 	ent->client->resp.motd_refreshes = 1;
 

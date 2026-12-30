@@ -84,6 +84,7 @@ Additions and enhancements by darksaint, Reki, Rektek and the AQ2World team
     - [Weapon Banning](#weapon-banning)
     - [Item Banning](#item-banning)
     - [Weapon/Item Counts](#weaponitem-counts)
+    - [Knives Placed in Maps](#knives-placed-in-maps)
     - [Knife Catching](#knife-catching)
     - [Teamkilling after a Round](#teamkilling-after-a-round)
     - [New IR Vision](#new-ir-vision)
@@ -758,6 +759,9 @@ Normally, AQ2 allows one item and one weapon.  These settings can adjust that so
 - `allitem [0/1]` - default 0, if enabled, all players spawn with all items, with exception of any item bans
 - `allow_hoarding [#]` - default 0, if enabled, allows players to pick up more than 1 special item or weapon, but does not spawn with them, like allweapon or allitem will do
 
+### Knives Placed in Maps
+A `weapon_Knife` entity placed in a map works like a placed grenade: each pickup gives one knife, then it disappears and comes back after `ammo_respawn` seconds. Where grenades and other map weapons are not spawned, knives are not either.
+
 ### Knife Catching
 Ever wish you could catch a knife thrown at you like they did in all the cool action movies?  Well now you can!  Ask your server operator to enable `knife_catch`!  You only have a couple of frames to make this happen, so timing is important!
 - `knife_catch [0/1/2]` - default `0` (classic, no catching possible).
@@ -869,7 +873,7 @@ For the lazy players under us, we have created three new commands to make things
 **Commands:**
 - `auto_join [0/1/2]` - when on (1), the players will automatically join the team he was in during the last map. If set to 2, it will automatically join the team with the least players, or randomly if equal.
 - `auto_equip [0/1]` - when on (1), the players will automatically be given the equipment he had during the last map.
-- `auto_menu [0/1/2]` - when on (1), the menu will automatically open when you join the server. when set to (2), it will automatically render the menu AFTER the MOTD renders
+- `auto_menu [0/1/2]` - when on (1), the menu will automatically open when you join the server. when set to (2), it will automatically render the menu AFTER the MOTD renders. With (1), the MOTD goes to the console instead of the screen, except in modes that open no menu (deathmatch and jump without `dm_choose`)
 
 ### Automatic Demo Recording
 To ease the recording of demos by a client over several maps, we have implemented a feature which will let the client automatically record a demo on each new map. When enabled, the server will keep track of the recording of the client, and will create a demo of the map with the following name: date_time-map.dm2 In matchmode, the demo's name will be: date_time-team1_vs_team2-map.dm2
