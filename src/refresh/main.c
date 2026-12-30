@@ -1618,6 +1618,10 @@ static void GL_DrawEntities(int musthave, int canthave)
         if ((ent->flags & musthave) != musthave || (ent->flags & canthave))
             continue;
 
+        // indicators get their own pass after the alpha faces
+        if (IS_INDICATOR(ent->flags) && !(ent->flags & RF_WEAPONMODEL) && musthave != RF_INDICATOR)
+            continue;
+
         glr.ent = ent;
 
         // convert angles to axis
@@ -1877,6 +1881,9 @@ void R_RenderFrame(const refdef_t *fd)
 
     if (!(glr.fd.rdflags & RDF_NOWORLDMODEL))
         GL_DrawAlphaFaces();
+
+    // glass drawn later would blend over these, as they don't write depth
+    GL_DrawEntities(RF_INDICATOR, RF_WEAPONMODEL);
 
     GL_DrawEntities(RF_TRANSLUCENT | RF_WEAPONMODEL, 0);
 
