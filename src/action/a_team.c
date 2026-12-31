@@ -1975,6 +1975,14 @@ void ResetScores (qboolean playerScores)
 	ctfgame.last_capture_team = 0;
 	ctfgame.halftime = 0;
 
+	// Stats: what was played so far keeps the old match id, from here on it's
+	// a new match
+	game.roundNum = 0;
+	for (i = TEAM1; i < TEAM_TOP; i++)
+		game.carryover_scores[i] = 0;
+	GENERATE_UUID();
+	Feed_ScoresReset();
+
 	if(!playerScores)
 		return;
 
@@ -1991,6 +1999,8 @@ void ResetScores (qboolean playerScores)
 		ent->client->resp.tdamage_dealt = 0;
 		ent->client->resp.streakHS = 0;
 		ent->client->resp.streakKills = 0;
+		ent->client->resp.streakHSHighest = 0;
+		ent->client->resp.streakKillsHighest = 0;
 		ent->client->resp.roundStreakKills = 0;
 		ent->client->resp.assists = 0;
 		ent->client->resp.streakAssists = 0;

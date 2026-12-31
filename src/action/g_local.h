@@ -3195,6 +3195,7 @@ void Feed_PlayerBegin(edict_t *ent);	// player entered (after any ghost restore)
 void Feed_PlayerLeft(edict_t *ent);		// player disconnected
 void Feed_Reclaim(edict_t *ent, int id);	// ghost restored: back to the old id
 void Feed_DemoStarted(void);			// TNG started an MVD recording
+void Feed_ScoresReset(void);			// resetscores: new match id
 void Feed_RoundStart(void);
 void Feed_RoundEnd(int winner);
 void Feed_MatchEnd(void);
