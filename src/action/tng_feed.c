@@ -456,6 +456,14 @@ void Feed_DemoStarted(void)
 	feed_snapshot_at = level.framenum + 1;
 }
 
+// ResetScores: a new match in the same demo, so send the header with the new
+// match id, the players and their zeroed totals
+void Feed_ScoresReset(void)
+{
+	feed_round_ended = -1;
+	feed_snapshot_at = level.framenum + 1;
+}
+
 // StartRound
 void Feed_RoundStart(void)
 {
