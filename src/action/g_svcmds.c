@@ -1053,6 +1053,8 @@ void ServerCommand (void)
 		SVCmd_Nextmap_f (gi.argv (2));	// Added by Black Cross
 	else if (Q_stricmp (cmd, "reloadmotd") == 0)
 		SVCmd_ReloadMOTD_f ();
+	else if (Q_stricmp (cmd, "aimlog_name") == 0)
+		SVCmd_Aimlog_f ();
 	//AQ2:TNG - Slicer : CheckCheats & StuffCmd
 	else if (Q_stricmp (cmd, "stuffcmd") == 0)
 		SVCmd_stuffcmd_f ();

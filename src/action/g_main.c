@@ -661,6 +661,7 @@ void ShutdownGame (void)
 #endif
 	//PG BUND
 	vExitGame ();
+	Aimlog_Shutdown();
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
 
@@ -729,6 +730,7 @@ q_exported const game_export_ex_t *GetGameAPIEx(game_import_ex_t *importx)
 	//gex.GetExtension = G_FetchGameExtension;
 	G_InitExtEntrypoints();
 	engine_Client_GetProtocol = gix->GetExtension("Client_GetProtocol");
+	engine_Client_GetSetting = gix->GetExtension("Client_GetSetting");
 	engine_Client_GetVersion = gix->GetExtension("Client_GetVersion");
 
 	engine_Ghud_ClearForClient = gix->GetExtension("Ghud_ClearForClient");
@@ -1347,6 +1349,8 @@ void G_RunFrame (void)
 	// IRC poll
 	IRC_poll ();
 
+	Aimlog_Frame();
+
 	// If the server is empty, don't wait at intermission.
 	empty = ! _numclients();
 
@@ -1444,11 +1448,16 @@ void G_RunFrame (void)
 			G_RunEntity (ent);
 		}
 
+		Stats_CountPlayTime ();
+
 		// see if it is time to end a deathmatch
 		CheckDMRules ();
 	}
 
 	CheckNeedPass ();
+
+	// stats feed: header for new demos, name/team changes, live counters
+	Feed_Frame ();
 
 	// build the playerstate_t structures for all players
 	ClientEndServerFrames ();

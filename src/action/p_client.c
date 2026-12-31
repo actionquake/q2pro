@@ -407,14 +407,12 @@ void Add_Frag(edict_t * ent, int mod)
 	if (in_warmup)
 		return;
 
+	Feed_FragKiller(ent, mod);
+
 	ent->client->resp.kills++;
-	// All normal weapon damage
-	if (mod > 0 && mod < MAX_GUNSTAT) {
-		ent->client->resp.gunstats[mod].kills++;
-	}
-	// Grenade splash, kicks and punch damage
-	if (mod > 0 && ((mod == MOD_HG_SPLASH) || (mod == MOD_KICK) || (mod == MOD_PUNCH) || (mod = MOD_GRENADE_IMPACT))) {
-		ent->client->resp.gunstats[mod].kills++;
+	// Weapon kills: guns, grenade (incl. held), punch, kick, grenade bonk
+	if (Stats_GunSlot(mod)) {
+		ent->client->resp.gunstats[Stats_GunSlot(mod)].kills++;
 	}
 
 	if (IS_ALIVE(ent))
@@ -829,6 +827,8 @@ void Subtract_Frag(edict_t * ent)
 	ent->client->resp.score--;
 	ent->client->resp.streakKills = 0;
 	ent->client->resp.roundStreakKills = 0;
+	ent->client->resp.streakAssists = 0;
+	ent->client->resp.roundAssists = 0;
 	if(teamdm->value)
 		UpdateTeamScore(ent->client->resp.team, teams[ent->client->resp.team].score - 1);
 }
@@ -842,7 +842,133 @@ void Add_Death( edict_t *ent, qboolean end_streak )
 	if( end_streak ) {
 		ent->client->resp.streakKills = 0;
 		ent->client->resp.roundStreakKills = 0;
+		ent->client->resp.streakAssists = 0;
+		ent->client->resp.roundAssists = 0;
 	}
+}
+
+/*
+==================
+Assists
+
+Teamplay rounds only. When an enemy dies to a frag, every other player on a
+team opposing the victim gets an assist if they removed at least
+assist_mindmg (40) true damage from the victim this round (health actually
+lost, RoundDmg_Get), or if their leg hit on the victim is still active (the
+victim has not bandaged since). The killer never gets an assist for their
+own kill.
+
+assist_msg: 0 = no message, 1 = at once (default), 2 = held back until the
+assister dies or the round ends. With 1, a living assister also gets the
+obituary, as the victim's last attacker always does (PrintDeathMessage).
+The count follows use_killcounts, like "Kill count".
+==================
+*/
+static cvar_t *assist_mindmg_cv;
+static cvar_t *assist_msg_cv;
+
+static int Assist_MinDmg(void)
+{
+	if (!assist_mindmg_cv)
+		assist_mindmg_cv = gi.cvar("assist_mindmg", "40", 0);
+	return (int)assist_mindmg_cv->value;
+}
+
+static int Assist_Msg(void)
+{
+	if (!assist_msg_cv)
+		assist_msg_cv = gi.cvar("assist_msg", "1", 0);
+	return (int)assist_msg_cv->value;
+}
+
+static int Assist_Count(const edict_t *ent)
+{
+	if (use_killcounts->value)
+		return ent->client->resp.roundAssists;
+	return ent->client->resp.streakAssists;
+}
+
+void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg)
+{
+	int i, v, dmg, mindmg, mode;
+	qboolean enough, legs;
+	edict_t *ent;
+	gclient_t *cl;
+	char what[64];
+
+	if (in_warmup || !teamplay->value || !team_round_going)
+		return;
+	if (!victim || !victim->client || !killer || !killer->client)
+		return;
+
+	v = victim->client - game.clients;
+	mindmg = Assist_MinDmg();
+	mode = Assist_Msg();
+
+	for (i = 0; i < game.maxclients; i++)
+	{
+		ent = g_edicts + 1 + i;
+		if (!ent->inuse || !ent->client || ent == victim || ent == killer)
+			continue;
+		cl = ent->client;
+		if (cl->resp.team == NOTEAM || OnSameTeam(ent, victim))
+			continue;
+
+		dmg = RoundDmg_Get(i, v);
+		legs = RoundDmg_LegHit(i, v);
+		enough = (mindmg > 0) ? (dmg >= mindmg) : (dmg > 0);
+		if (!enough && !legs)
+			continue;
+
+		cl->resp.assists++;
+		cl->resp.streakAssists++;
+		cl->resp.roundAssists++;
+		Feed_FragAssist(ent);
+
+		if (mode <= 0 || ent->is_bot)
+			continue;
+
+		if (enough)
+			Q_snprintf(what, sizeof(what), "%d damage to %s", dmg, victim->client->pers.netname);
+		else
+			Q_snprintf(what, sizeof(what), "leg hit on %s", victim->client->pers.netname);
+
+		// assist_msg 2: a living assister hears about it when they die or the round ends
+		if (mode >= 2 && ent->solid != SOLID_NOT) {
+			if (cl->assist_pending)
+				Q_strncatz(cl->assist_pending_msg, ", ", sizeof(cl->assist_pending_msg));
+			Q_strncatz(cl->assist_pending_msg, what, sizeof(cl->assist_pending_msg));
+			cl->assist_pending++;
+			continue;
+		}
+
+		// Dead players already got the obituary from PrintDeathMessage
+		if (death_msg && ent->solid != SOLID_NOT)
+			gi.cprintf(ent, PRINT_MEDIUM, "%s", death_msg);
+		gi.cprintf(ent, PRINT_HIGH, "Assist count: %d (%s)\n", Assist_Count(ent), what);
+	}
+}
+
+// assist_msg 2: print the assists held back for this player
+void Assists_Flush(edict_t *ent)
+{
+	gclient_t *cl;
+
+	if (!ent || !ent->inuse || !(cl = ent->client) || !cl->assist_pending)
+		return;
+
+	if (!ent->is_bot)
+		gi.cprintf(ent, PRINT_HIGH, "Assist count: %d (%s)\n", Assist_Count(ent), cl->assist_pending_msg);
+	cl->assist_pending = 0;
+	cl->assist_pending_msg[0] = 0;
+}
+
+void Assists_FlushAll(void)
+{
+	int i;
+
+	for (i = 0; i < game.maxclients; i++)
+		Assists_Flush(g_edicts + 1 + i);
 }
 
 // FRIENDLY FIRE functions
@@ -910,6 +1036,7 @@ void Add_TeamKill(edict_t * attacker)
 		return;
 	}
 
+	Feed_FragKiller(attacker, 0);
 	attacker->client->resp.team_kills++;
 	// Because the stricter team kill was incremented, lower team_wounds
 	// by amount inflicted in last attack (i.e., no double penalty).
@@ -1042,6 +1169,12 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 	qboolean friendlyFire;
 	char *special_message = NULL;
 	int n;
+
+	// assist_msg 2: this player's held-back assists, before their death resets the count
+	Assists_Flush(self);
+
+	// stats feed: the frag line is sent after this, from player_die
+	Feed_FragBegin(self);
 
 	self->client->resp.ctf_capstreak = 0;
 	self->client->resp.dom_capstreak = 0;
@@ -1203,6 +1336,7 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 			else
 			{
 				Add_Frag(self->client->attacker, MOD_UNKNOWN);
+				Add_Assists(self, self->client->attacker, death_msg);
 				Add_Death( self, true );
 			}
 
@@ -1578,6 +1712,7 @@ void ClientObituary(edict_t * self, edict_t * inflictor, edict_t * attacker)
 				if (!teamplay->value || mod != MOD_TELEFRAG) {
 					Add_Frag(attacker, mod);
 					attacker->client->radio_num_kills++;
+					Add_Assists(self, attacker, death_msg);
 					Add_Death( self, true );
 				}
 			}
@@ -1861,6 +1996,7 @@ void player_die(edict_t *self, edict_t *inflictor, edict_t *attacker, int damage
 		LookAtKiller(self, inflictor, attacker);
 		self->client->ps.pmove.pm_type = PM_DEAD;
 		ClientObituary(self, inflictor, attacker);
+		Feed_FragEnd();
 		if (ctf->value)
 			CTFFragBonuses(self, inflictor, attacker);
 
@@ -3074,6 +3210,9 @@ void ClientFixLegs(edict_t *ent)
 	ent->client->leg_damage = 0;
 	ent->client->leghits = 0;
 	ent->client->leg_dam_count = 0;
+
+	// legs fixed: earlier leg hits no longer earn an assist
+	RoundDmg_ClearLegs(ent->client - game.clients);
 }
 
 
@@ -3570,6 +3709,14 @@ STAT_BOT_CHECK();
 	else if (auto_join->value == 2 && teamplay->value)
 		JoinTeamAutobalance(ent);
 
+	// use_ghosts 2: give a returning player their stats back. Done here and
+	// not in ClientConnect: the name is only known after ClientUserinfoChanged
+	// above, and the resp memset at the top would wipe a restore done earlier.
+	if (!ent->is_bot && use_ghosts->value == 2 && Ghost_Exist(ent))
+		Cmd_Ghost_f(ent);
+
+	Feed_PlayerBegin(ent);
+
 
 	if (!level.intermission_framenum) {
 		if (!teamplay->value && ent->solid == SOLID_NOT) {
@@ -3579,11 +3726,9 @@ STAT_BOT_CHECK();
 		PrintMOTD(ent);
 	}
 
-	if(game.bot_count > 0){
-		char msg[128];
-		Q_snprintf(msg, sizeof(msg), "** This server contains BOTS for you to play with until real players join up!  Enjoy! **");
-		gi.centerprintf(ent, "%s", msg);
-	}
+	// not a centerprint, that would replace the MOTD
+	if (game.bot_count > 0)
+		gi.cprintf(ent, PRINT_HIGH, "** This server contains BOTS for you to play with until real players join up!  Enjoy! **\n");
 
 	ent->client->resp.motd_refreshes = 1;
 
@@ -3616,6 +3761,7 @@ void ClientBegin(edict_t * ent)
 	ent->client = game.clients + (ent - g_edicts - 1);
 
 	ClientBeginDeathmatch(ent);
+	Aimlog_ClientBegin(ent);
 }
 
 /*
@@ -3668,6 +3814,7 @@ void ClientUserinfoChanged(edict_t *ent, char *userinfo)
 		}
 		strcpy(client->pers.netname, tnick);
 	}
+	Aimlog_ClientInfo(ent);
   
 	if (client->pers.mvdspec) {
 		client->pers.spectator = true;
@@ -3736,6 +3883,12 @@ void ClientUserinfoChanged(edict_t *ent, char *userinfo)
 	}
 #endif
 
+	// stats feed for spectators (tng_feed.c): userinfo only, set once by bots/tools
+	s = Info_ValueForKey(userinfo, "cl_spectatorstats");
+	if (atoi(s))
+		client->pers.spec_flags |= SPECFL_STATS;
+	else
+		client->pers.spec_flags &= ~SPECFL_STATS;
 
 #ifdef AQTION_EXTENSION
 	if (!HAS_CVARSYNC(ent)) // only do these cl cvars if cvarsync isn't a thing, since it's much better than userinfo
@@ -3882,20 +4035,12 @@ qboolean ClientConnect(edict_t * ent, char *userinfo)
 	//guarantee a client is actually making it all the way into the game.
 	//ent->client->pers.connected = true;
 
-	qboolean is_bot = false;
 	#ifndef NO_BOTS
 	if(bot_chat->value)
 		BOTLIB_Chat(ent, CHAT_WELCOME);
-
-	if (IS_BOT(ent))
-		is_bot = true;
 	#endif
 
-	if (!is_bot && use_ghosts->value == 2) {
-		if (Ghost_Exist(ent)) {
-			Cmd_Ghost_f(ent);
-		}
-	}
+	// use_ghosts 2 restores in ClientBeginDeathmatch
 
 	return true;
 }
@@ -3916,6 +4061,8 @@ void ClientDisconnect(edict_t * ent)
 	if (!ent->client)
 		return;
 
+	Aimlog_ClientDisconnect(ent);
+
 	/* Only fire the captain-disconnect broadcast for actual captains.
 	 * Previously this ran for every disconnect from an esp+matchmode game,
 	 * including spectators (resp.team == NOTEAM), which would read
@@ -3928,6 +4075,12 @@ void ClientDisconnect(edict_t * ent)
 		sprintf(tempmsg, "The captain of %s (%s) disconnected, the other team wins by default!", teams[ent->client->resp.team].name, ent->client->pers.netname);
 		CenterPrintAll(tempmsg);
 	}
+
+	// before the team is cleared below, so the ghost remembers it and a
+	// restore puts the player back on their team
+	if( use_ghosts->value )
+		CreateGhost( ent );
+	Feed_PlayerLeft( ent );
 
 	MM_LeftTeam( ent );
 	if (esp->value)		
@@ -3962,8 +4115,6 @@ void ClientDisconnect(edict_t * ent)
 		gi.multicast( ent->s.origin, MULTICAST_PVS );
 	}
 
-	if( use_ghosts->value )
-		CreateGhost( ent );
 
 	// go clear any clients that have this guy as their attacker
 	for (i = 1, etemp = g_edicts + 1; i <= game.maxclients; i++, etemp++) {
@@ -4013,7 +4164,6 @@ STAT_BOT_CHECK();
 
 void CreateGhost(edict_t * ent)
 {
-	int i;
 	gghost_t *ghost;
 
 	if (ent->client->resp.score == 0 && ent->client->resp.damage_dealt == 0) {
@@ -4021,13 +4171,9 @@ void CreateGhost(edict_t * ent)
 	}
 
 	//check if its already there
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			break;
-		}
-	}
+	ghost = Ghost_Find(ent);
 
-	if (i >= num_ghost_players) {
+	if (!ghost) {
 		if (num_ghost_players >= MAX_GHOSTS) {
 			gi.dprintf( "Maximum number of ghosts reached.\n" );
 			return;
@@ -4048,6 +4194,7 @@ void CreateGhost(edict_t * ent)
 	// Score
 	ghost->score = ent->client->resp.score;
 	ghost->damage_dealt = ent->client->resp.damage_dealt;
+	ghost->tdamage_dealt = ent->client->resp.tdamage_dealt;
 	ghost->kills = ent->client->resp.kills;
 	ghost->deaths = ent->client->resp.deaths;
 	ghost->ctf_caps = ent->client->resp.ctf_caps;
@@ -4055,6 +4202,9 @@ void CreateGhost(edict_t * ent)
 	ghost->team_kills = ent->client->resp.team_kills;
 	ghost->streakKillsHighest = ent->client->resp.streakKillsHighest;
 	ghost->streakHSHighest = ent->client->resp.streakHSHighest;
+	ghost->active_frames = ent->client->resp.active_frames;
+	ghost->assists = ent->client->resp.assists;
+	ghost->feed_id = ent->client->pers.feed_id;
 
 	// Teamplay variables
 	if (teamplay->value) {
@@ -4156,6 +4306,8 @@ void ClientThink(edict_t * ent, usercmd_t * ucmd)
 	level.current_entity = ent;
 	client = ent->client;
 	
+	Aimlog_Cmd(ent, ucmd);
+
 	client->antilag_state.curr_timestamp += (float)ucmd->msec / 1000; // antilag needs sub-server-frame timestamps
 
 	if (level.intermission_framenum) {
@@ -6421,7 +6573,11 @@ void ClientBeginServerFrame(edict_t * ent)
 
 	if (client->resp.hud_type == 1)
 	{
-		client->dimension_observe |= 0xE; // true spectators can see all teams
+		// True spectators (no team) see all teams. Dead players still on a team
+		// stay restricted under limchasecam, matching HUD_SpectatorUpdate;
+		// otherwise enemy indicator arrows leak to dead cl_indicators 2 players.
+		if (!client->resp.team || !limchasecam->value)
+			client->dimension_observe |= 0xE;
 		HUD_SpectatorUpdate(ent);
 	}
 	else

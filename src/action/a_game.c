@@ -217,9 +217,17 @@ void ReadMOTDFile(void)
 	fclose(motd_file);
 }
 
+// Is auto_menu about to open a menu over whatever is centerprinted now?
+// Without teams or dm_choose there is no menu to open.
+static qboolean AutoMenuPending(edict_t *ent)
+{
+	return auto_menu->value && !ent->client->pers.menu_shown &&
+		(teamplay->value || dm_choose->value);
+}
+
 void _PrintGameMsgToClient(char* msg, edict_t* ent)
 {
-	if (!auto_menu->value || ent->client->pers.menu_shown) {
+	if (!AutoMenuPending(ent)) {
 		gi.centerprintf(ent, "%s", msg);
 	} else {
 		gi.cprintf(ent, PRINT_LOW, "%s", msg);
@@ -705,15 +713,10 @@ void PrintMOTD(edict_t * ent)
 	}
 
 	// Print the MOTD
-	if (auto_menu->value == 2) {
+	if (auto_menu->value == 2 || !AutoMenuPending(ent))
 		gi.centerprintf(ent, "%s", msg_buf);
-	} else {
-       if (!auto_menu->value || ent->client->pers.menu_shown) {
-               gi.centerprintf(ent, "%s", msg_buf);
-       } else {
-               gi.cprintf(ent, PRINT_LOW, "%s", msg_buf);
-       }
-	}
+	else
+		gi.cprintf(ent, PRINT_LOW, "%s", msg_buf);
 }
 
 // stuffcmd: forces a player to execute a command.
@@ -1596,8 +1599,10 @@ static void ServerAutoRecordDemo(void){
 	strftime( ltm, 64, "%Y%m%d-%H%M%S", now );
 	Q_snprintf( mvdstring, sizeof(mvdstring), "mvdrecord -z %s-%s\n", ltm, filename );
 	gi.AddCommandString( mvdstring );
+	Aimlog_DemoStart( va("%s-%s", ltm, filename) );
 	gi.bprintf( PRINT_HIGH, "Starting MVD recording to file %s-%s.mvd2.gz\n", ltm, filename );
 	is_demo_recording = true;
+	Feed_DemoStarted();	// the demo starts with the stats feed header
 	// JBravo: End MVD2
 }
 
@@ -1646,6 +1651,7 @@ void StopAutoRecordDemo(void){
 
 	gi.AddCommandString( "mvdstop\n" );
 	is_demo_recording = false;
+	Aimlog_DemoStop();
 }
 void ReadLrconConfig(void)
 {

@@ -153,6 +153,7 @@ void BeginIntermission(edict_t *targ)
 		CTFCalcScores();
 	} else if (teamplay->value) {
 		TallyEndOfLevelTeamScores();
+		Feed_MatchEnd();
 	}
 
 	// Generates stats for non-CTF, Teamplay or Matchmode
@@ -1236,7 +1237,9 @@ void HUD_SpectatorUpdate(edict_t *clent)
 		if (teamplay->value) {
 			if (!(clent->client->pers.spec_flags & SPECFL_SPECHUD_NEW)) // hide all elements since client doesn't want them
 			{
-				for (i = 0; i <= h_spectator_time_ss; i++)
+				// h_spectator_time_sep (the timer's ':') is the last item, after
+				// the digits: stopping at h_spectator_time_ss left it on screen
+				for (i = 0; i <= h_spectator_time_sep; i++)
 				{
 					Ghud_SetFlags(clent, hud[i], GHF_HIDE);
 				}
@@ -1480,7 +1483,7 @@ void HUD_SpectatorUpdate(edict_t *clent)
 			memcpy(nm_s, targ->client->pers.netname, 16);
 			snprintf(frags_s, sizeof(frags_s), "%i", targ->client->resp.kills);
 			snprintf(deaths_s, sizeof(deaths_s), "%i", targ->client->resp.deaths);
-			snprintf(dmg_s, sizeof(dmg_s), "%i", targ->client->resp.damage_dealt);
+			snprintf(dmg_s, sizeof(dmg_s), "%i", Stats_Damage(targ->client));
 			snprintf(acc_s, sizeof(acc_s), "%.2f%%", CalculateAccuracy(targ));
 			snprintf(a_s, sizeof(a_s), "%i", targ->client->resp.awardstats[ACCURACY]);
 			snprintf(i_s, sizeof(i_s), "%i", targ->client->resp.awardstats[IMPRESSIVE]);
@@ -1493,7 +1496,9 @@ void HUD_SpectatorUpdate(edict_t *clent)
 			// target name
 			Ghud_SetText(clent, hud[h_nbar + 1], nm_s);
 			// target stat bar
-			Ghud_SetText(clent, hud[h_sbar + 1], "Frags  Deaths  Damage  Acc.    \x07  \x0E  \x0F");
+			Ghud_SetText(clent, hud[h_sbar + 1], TrueDmg_On()
+				? "Frags  Deaths  TruDmg  Acc.    \x07  \x0E  \x0F"
+				: "Frags  Deaths  Damage  Acc.    \x07  \x0E  \x0F");
 			// target stat values
 			Ghud_SetText(clent, hud[h_base + 1], frags_s);
 			Ghud_SetText(clent, hud[h_base + 2], deaths_s);

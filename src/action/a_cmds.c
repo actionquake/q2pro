@@ -285,6 +285,42 @@ void LaserSightThink(edict_t * self)
 	self->nextthink = level.framenum + 1;
 }
 
+#ifdef AQTION_EXTENSION
+/*---------------------------------------------
+ * SendLaserState
+ *
+ * Tells a client that draws its own laser dot (cl_predict_laser) what it needs
+ * to know. The real dot is still there for everyone else. Sent unreliably and
+ * in full every frame, so a lost packet fixes itself.
+ *-------------------------------------------*/
+
+void SendLaserState(edict_t *ent)
+{
+	gclient_t *client = ent->client;
+	edict_t *dot = client->lasersight;
+	int laser = 0;
+
+	if (!IS_ALIVE(ent) || ent->solid == SOLID_NOT || !Client_GetSetting(ent, CLS_PREDICTLASER))
+		return;
+
+	if (dot && dot->inuse && level.model_lsight < 256)
+	{
+		int style = client->pers.firing_style == ACTION_FIRING_CLASSIC ? 1 :
+			client->pers.firing_style == ACTION_FIRING_CLASSIC_HIGH ? 2 : 0;
+		int kick = (int)(-client->kick_angles[PITCH] * 10 + 0.5f);
+
+		// see LASER_* in inc/common/protocol.h
+		laser = (int)((dot - g_edicts) & 8191) | (style << 13)
+			| (min(max(kick, 0), 511) << 15) | (int)((unsigned)level.model_lsight << 24);
+	}
+
+	gi.WriteByte(svc_setting);
+	gi.WriteLong(SVS_LASER);
+	gi.WriteLong(laser);
+	gi.unicast(ent, false);
+}
+#endif
+
 void Cmd_New_Reload_f(edict_t * ent)
 {
 	//rekkie -- walknodes -- s
@@ -688,12 +724,14 @@ void Cmd_Lens_f(edict_t * ent)
 
 void Cmd_Weapon_f(edict_t * ent)
 {
-	int dead;
+	// Firing modes can only be changed while alive
+	if (!IS_ALIVE(ent)) {
+		ent->client->weapon_attempts = 0;
+		return;
+	}
 
 	if (!ent->client->weapon)
 		return;
-
-	dead = !IS_ALIVE(ent);
 
 	ent->client->weapon_attempts--;
 	if (ent->client->weapon_attempts < 0)
@@ -719,8 +757,7 @@ void Cmd_Weapon_f(edict_t * ent)
 
 	switch(ent->client->weapon->typeNum) {
 	case MK23_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.mk23_mode = !(ent->client->pers.mk23_mode);
 		if (ent->client->pers.mk23_mode)
 			gi.cprintf(ent, PRINT_HIGH, "MK23 Pistol set for semi-automatic action\n");
@@ -728,8 +765,7 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "MK23 Pistol set for automatic action\n");
 		break;
 	case MP5_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.mp5_mode = !(ent->client->pers.mp5_mode);
 		if (ent->client->pers.mp5_mode)
 			gi.cprintf(ent, PRINT_HIGH, "MP5 set to 3 Round Burst mode\n");
@@ -737,8 +773,7 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "MP5 set to Full Automatic mode\n");
 		break;
 	case M4_NUM:
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 		ent->client->pers.m4_mode = !(ent->client->pers.m4_mode);
 		if (ent->client->pers.m4_mode)
 			gi.cprintf(ent, PRINT_HIGH, "M4 set to 3 Round Burst mode\n");
@@ -746,9 +781,6 @@ void Cmd_Weapon_f(edict_t * ent)
 			gi.cprintf(ent, PRINT_HIGH, "M4 set to Full Automatic mode\n");
 		break;
 	case SNIPER_NUM:
-		if (dead)
-			return;
-		
 		if (!ent->client->desired_zoom)
 			_ZoomIn(ent, true);	// standard behaviour
 
@@ -760,8 +792,7 @@ void Cmd_Weapon_f(edict_t * ent)
 		if(!hc_single->value)
 			return;
 
-		if (!dead)
-			gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
+		gi.sound(ent, CHAN_ITEM, gi.soundindex("misc/click.wav"), 1, ATTN_NORM, 0);
 
 		ent->client->pers.hc_mode = !(ent->client->pers.hc_mode);
 		if (ent->client->pers.hc_mode)
@@ -771,8 +802,6 @@ void Cmd_Weapon_f(edict_t * ent)
 		// AQ2:TNG End
 		break;
 	case KNIFE_NUM:
-		if (dead)
-			return;
 		if (ent->client->weaponstate == WEAPON_READY) {
 			ent->client->pers.knife_mode = !(ent->client->pers.knife_mode);
 			ent->client->weaponstate = WEAPON_ACTIVATING;
@@ -1270,21 +1299,68 @@ Cmd_Ghost_f
 Person gets frags/kills/damage/weapon/item/team/stats back if he disconnected
 */
 
+// Copies the address part of "ip:port" (or "[ipv6]:port"), without the port:
+// a restarted client comes back on a new port
+static void Ghost_Address(const char *ip, char *out, size_t size)
+{
+	const char *end;
+
+	if (*ip == '[') {
+		end = strchr(ip, ']');
+		end = end ? end + 1 : ip + strlen(ip);
+	} else {
+		end = strrchr(ip, ':');
+		if (!end)
+			end = ip + strlen(ip);
+	}
+	Q_strncpyz(out, ip, min(size, (size_t)(end - ip) + 1));
+}
+
+/*
+Ghost_Find
+
+The one rule for "this is the same player", used by CreateGhost, the ghost
+command and use_ghosts 2 (and through them the stats feed id). The address
+must always match, without the port. Then the SteamID decides when both
+sides have one (so a name change is fine, and two Steam players sharing an
+address never match each other), otherwise the name. The SteamID comes
+from the client's userinfo and is not verified, so it never counts without
+the address.
+*/
+gghost_t *Ghost_Find(edict_t *ent)
+{
+	char addr[64], ghost_addr[64];
+	gghost_t *ghost;
+	int i;
+
+	if (!ent->client || !ent->client->pers.ip[0])
+		return NULL;
+
+	Ghost_Address(ent->client->pers.ip, addr, sizeof(addr));
+
+	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
+		Ghost_Address(ghost->ip, ghost_addr, sizeof(ghost_addr));
+		if (strcmp(ghost_addr, addr))
+			continue;
+#if USE_AQTION
+		if (ghost->steamid[0] && ent->client->pers.steamid[0]) {
+			if (!strcmp(ghost->steamid, ent->client->pers.steamid))
+				return ghost;
+			continue;
+		}
+#endif
+		if (!strcmp(ghost->netname, ent->client->pers.netname))
+			return ghost;
+	}
+	return NULL;
+}
+
 qboolean Ghost_Exist(edict_t *ent)
 {
-	int i;
-	gghost_t *ghost;
-
 	if (!use_ghosts->value || num_ghost_players == 0)
 		return false;
 
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (ghost->ip && ent->client->pers.ip && ghost->netname && ent->client->pers.netname &&
-			!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			return true;
-		}
-	}
-	return false;
+	return Ghost_Find(ent) != NULL;
 }
 
 void Cmd_Ghost_f(edict_t * ent)
@@ -1302,16 +1378,12 @@ void Cmd_Ghost_f(edict_t * ent)
 		return;
 	}
 
-	for (i = 0, ghost = ghost_players; i < num_ghost_players; i++, ghost++) {
-		if (!strcmp(ghost->ip, ent->client->pers.ip) && !strcmp(ghost->netname, ent->client->pers.netname)) {
-			break;
-		}
-	}
-
-	if (i >= num_ghost_players) {
+	ghost = Ghost_Find(ent);
+	if (!ghost) {
 		gi.cprintf( ent, PRINT_HIGH, "No ghost match found\n" );
 		return;
 	}
+	i = ghost - ghost_players;
 
 	gi.cprintf( ent, PRINT_HIGH, "Welcome back %s\n", ent->client->pers.netname );
 	frames_since = level.framenum - ghost->disconnect_frame;
@@ -1320,11 +1392,15 @@ void Cmd_Ghost_f(edict_t * ent)
 	ent->client->resp.kills = ghost->kills;
 	ent->client->resp.deaths = ghost->deaths;
 	ent->client->resp.damage_dealt = ghost->damage_dealt;
+	ent->client->resp.tdamage_dealt = ghost->tdamage_dealt;
 	ent->client->resp.ctf_caps = ghost->ctf_caps;
 	ent->client->resp.ctf_capstreak = ghost->ctf_capstreak;
 	ent->client->resp.team_kills = ghost->team_kills;
 	ent->client->resp.streakKillsHighest = ghost->streakKillsHighest;
 	ent->client->resp.streakHSHighest = ghost->streakHSHighest;
+	ent->client->resp.active_frames = ghost->active_frames;
+	ent->client->resp.assists = ghost->assists;
+	Feed_Reclaim(ent, ghost->feed_id);
 
 	if (teamplay->value && ghost->team && ghost->team != ent->client->resp.team)
 			JoinTeam( ent, ghost->team, 1 );

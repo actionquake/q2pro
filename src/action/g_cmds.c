@@ -773,7 +773,11 @@ static void Cmd_Use_f (edict_t * ent)
 
 	s = gi.args();
 
-	if (!*s || (ent->solid == SOLID_NOT && ent->deadflag != DEAD_DEAD)) {
+	// Spectators and dead teamplay players (observer state) silently ignore "use"
+	if (ent->solid == SOLID_NOT && ent->deadflag != DEAD_DEAD)
+		return;
+
+	if (!*s) {
 		gi.cprintf(ent, PRINT_HIGH, "Unknown item: %s\n", s);
 		return;
 	}

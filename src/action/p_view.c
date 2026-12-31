@@ -1203,6 +1203,7 @@ void Do_Bleeding (edict_t * ent)
 	damage = (int) (ent->client->bleed_remain / BLEED_TIME);
 	if (ent->client->bleed_remain >= BLEED_TIME)
 	{
+		RoundDmg_Bleed(ent, min(damage, ent->health));
 		ent->health -= damage;
 		if (damage > 1)
 		{
@@ -1675,6 +1676,10 @@ void ClientEndServerFrame (edict_t * ent)
 
 	if( (ent->client->weapon_attempts > 0) && weapon_framesync )
 		Cmd_Weapon_f (ent);
+
+#ifdef AQTION_EXTENSION
+	SendLaserState (ent);
+#endif
 
 	FrameEndZ( ent );
 

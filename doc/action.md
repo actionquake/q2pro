@@ -84,6 +84,7 @@ Additions and enhancements by darksaint, Reki, Rektek and the AQ2World team
     - [Weapon Banning](#weapon-banning)
     - [Item Banning](#item-banning)
     - [Weapon/Item Counts](#weaponitem-counts)
+    - [Knives Placed in Maps](#knives-placed-in-maps)
     - [Knife Catching](#knife-catching)
     - [Teamkilling after a Round](#teamkilling-after-a-round)
     - [New IR Vision](#new-ir-vision)
@@ -91,6 +92,8 @@ Additions and enhancements by darksaint, Reki, Rektek and the AQ2World team
     - [Darkmatch](#darkmatch)
     - [Map Restarting](#map-restarting)
     - [Statistics](#statistics)
+    - [True Damage](#true-damage)
+    - [Assists](#assists)
     - [Automatic Joining/Equipping/Menu](#automatic-joiningequippingmenu)
     - [Automatic Demo Recording](#automatic-demo-recording)
     - [Spawn Code](#spawn-code)
@@ -500,7 +503,7 @@ The announcer that says "Lights, Camera, Action!" has his vocabulary increased b
 - Server settings:
   - `use_warnings [0/1]` - When on (1), it will play all warnings such as "3 minutes left" and "Team X Wins".
   - `use_rewards [0/1]` - When on (1), it will play the sounds on rewards such as "Impressive".
-  - `use_killcounts [0/1]` - When on (1), server will announce kill counts.
+  - `use_killcounts [0/1]` - Selects what the "Kill count" (and "Assist count") message after a frag counts: kills this round (1) or kills since your last death (0).
 
 ### Kevlar Helmet
 A new item, the Kevlar Helmet acts like the Kevlar Vest does, only it protects the head of the player wearing it. To disable it, use item banning.
@@ -550,7 +553,7 @@ We have added the extra 'punch' attack, which basically is a weaker version of a
     - `punch` - this will preform a punch
 
 ### Sniper Zooming
-The `lens` command is in TNG and offers increased control over the zooming of the sniper rifle. Zoom sensitivity can be adjusted based on the zoom level with these client cvars.  Any `cl_zoom_xx` value set to `0` will not change the sensitivity for that zoom level.  For example, if you have 2x set to `4` and 4x set to `0`, 4x will also be `4` since it is not changing from 2x's setting.  Zooming all the way back out will restore your original sensitivity setting.
+The `lens` command is in TNG and offers increased control over the zooming of the sniper rifle. Zoom sensitivity can be adjusted based on the zoom level with these client cvars.  Any `cl_zoom_xx` value set to `0` uses your normal `sensitivity` at that zoom level.  For example, if you have 2x set to `4` and 4x set to `0`, 4x will use your normal `sensitivity`.  The `sensitivity` cvar itself is never changed by zooming.  If `m_autosens` is also enabled, its scaling is applied on top of these values.
 
 #### Cvars
 - Server cvars:
@@ -631,8 +634,9 @@ The `scoreboard` cvar accepts a string of field codes that define which columns 
 | `S` | Score | 5 chars |
 | `K` | Kills | 5 chars |
 | `D` | Deaths | 6 chars |
-| `I` | Damage (raw) | 6 chars |
+| `I` | Damage, raw or true depending on `use_truedmg` (header `Damage` or `TruDmg`) | 6 chars |
 | `A` | Accuracy (%) | 3 chars |
+| `H` | Assists (header `Ast`) | 3 chars |
 | `T` | Team | 4 chars |
 | `C` | CTF Caps | 4 chars |
 
@@ -642,7 +646,7 @@ Default layouts (when `scoreboard` is empty):
 - CTF: `SNMPCT`
 - No-score mode: `NMP`
 
-Example: `set scoreboard "FNMPKIT"` replaces frags with kills and adds both raw damage and team columns.
+Example: `set scoreboard "FNMPKIT"` replaces frags with kills and adds both damage and team columns. `set scoreboard "TNMPKDHIA"` also shows deaths, assists and accuracy.
 
 The layout string sent to clients is constrained to 1400 bytes. Each additional column adds approximately 7-8 bytes per player row. Server operators should be mindful of the total column count when many players are connected — if the string exceeds the limit it will be truncated, which may cut off players at the bottom of the list.
 
@@ -755,6 +759,9 @@ Normally, AQ2 allows one item and one weapon.  These settings can adjust that so
 - `allitem [0/1]` - default 0, if enabled, all players spawn with all items, with exception of any item bans
 - `allow_hoarding [#]` - default 0, if enabled, allows players to pick up more than 1 special item or weapon, but does not spawn with them, like allweapon or allitem will do
 
+### Knives Placed in Maps
+A `weapon_Knife` entity placed in a map works like a placed grenade: each pickup gives one knife, then it disappears and comes back after `ammo_respawn` seconds. Where grenades and other map weapons are not spawned, knives are not either.
+
 ### Knife Catching
 Ever wish you could catch a knife thrown at you like they did in all the cool action movies?  Well now you can!  Ask your server operator to enable `knife_catch`!  You only have a couple of frames to make this happen, so timing is important!
 - `knife_catch [0/1/2]` - default `0` (classic, no catching possible).
@@ -809,6 +816,8 @@ For this, TNG has two new commands.
 ### Statistics
 To see how well players are doing, we have implemented statistics into TNG. This feature will track various statistics of each player, for example accuracy or frags per minute. Tracked stats include shots fired and hits for all weapons, including punch attacks and grenade throws.
 
+FPM (frags per minute) is based on the time a player has actually been playing, not on how long they have been connected. In the team modes, time counts while the player is on a team, not a substitute, and the game is on. Time spent dead and the normal breaks between rounds count; warmup, timeouts, pauses, waiting for opponents or for teams to be ready, and halftime don't. In deathmatch, time counts for everyone who isn't a spectator while at least two players are in the game. The `Time` column on the scoreboard still shows connected time.
+
 **Commands:**
 - `stats_endmap [0/1]` - when set to 1, this will display the stats scoreboard at the end of the map instead of the normal screen.
 - `stats_afterround [0/1]` - when on (1), this will also record stats for events that happen when a round ends, for example when ff_afterround or FF is on.
@@ -818,11 +827,45 @@ To see how well players are doing, we have implemented statistics into TNG. This
 - `stats_mode [0/1/2]` - when set to 1, it will automatically display the stats of the player at the end of each round. When set to 2, it will automatically display the stats of the player at the end of the map. By default this is set to 0 (off). (client side)
   - ^ This is a legacy entry that has no code associated with it, I'm only keeping it in this doc for historical reasons.
 
+**The `stats` command** shows:
+- One row per weapon used: Accuracy, Hits/Shots, Kills, Headshots (HS), Damage (raw) and TruDmg (true damage, see [True Damage](#true-damage)). Grenade, Grenade Bonk, Punch and Kick have their own rows. Kick and Grenade Bonk count hits only and have no accuracy. An "All weapons" row gives the overall accuracy.
+- A "Hit location %" table: for each weapon, the share of its hits on Head, Helm, Chest, Vest, Stomach and Legs, plus an "All weapons" row.
+- Totals (kills, assists, deaths) and the highest kill and headshot streaks.
+
+**How shots and hits are counted:** one shot per bullet, shell or thrown object, and one hit per player it actually hurts. Pellets are never counted on their own.
+- Grenade: every throw or drop is a shot, and each player hurt by the blast is a hit, so grenade accuracy can go above 100%.
+- M3 and Handcannon: one shot per shell (the double-barrel Handcannon fires 2), one hit per player hit by at least one pellet of that shell.
+- Slashing knife: one shot per swing.
+- Punch: every punch is a shot; hits count on players only.
+- Teammates hurt by friendly fire count as hits.
+- Overall accuracy (scoreboard, stats logs) includes grenades and punches, but not kicks or grenade bonks.
+- Your own grenade damage does not count as damage dealt.
+
 **Team Score Server Info Cvars:**
 The following read-only cvars are automatically maintained by the server and exposed via the extended rules protocol (`sv_status_ext`). They reflect the current team scores in CTF, Domination, and Team Deathmatch modes and can be queried by server browsers:
 - `t1` - current score for Team 1
 - `t2` - current score for Team 2
 - `t3` - current score for Team 3 (3-team modes)
+
+### True Damage
+True damage is the health a player actually removed from enemies. Raw damage counts the full damage of every hit, including overkill (a 150 damage shot on a player with 20 health counts 150). True damage counts 20. Bleeding is credited to everyone who caused it, in proportion to how much of the bleeding each player caused. Raw and true damage are always both tracked.
+
+- `use_truedmg [0/1]` - server cvar, default 0. When on (1), the scoreboard damage column (header `TruDmg`), scoreboard sorting, the spectator HUD and the damage fields in the stats logs use true damage instead of raw damage. It can be changed at any time. The `stats` command always shows both, and hit markers stay raw.
+
+At the end of each teamplay round, every player gets one console line listing each enemy they exchanged damage with, ordered by who hit whom first. It always shows true damage, dealt and then taken in parentheses:
+
+`Round TruDmg: Ralle 46 (20), ThelonuzMonk 12 (61)`
+
+### Assists
+In teamplay rounds, when an enemy is fragged, every other player on an opposing team gets an assist if they removed at least `assist_mindmg` true damage from that enemy this round, or if their leg hit on the enemy is still active (the enemy has not bandaged since). The player who made the frag does not also get an assist. Teamkills and warmup give no assists.
+
+Assists are shown in the `stats` command, in the scoreboard field `H` (`Ast`, see [Configurable Scoreboard](#configurable-scoreboard)) and are kept by [Ghost](#ghost). They are not yet written to the stats logs.
+
+- `assist_mindmg [#]` - server cvar, default 40. True damage needed for an assist (an active leg hit always counts).
+- `assist_msg [0/1/2]` - server cvar, default 1. The assist message, which follows `use_killcounts` like the kill count:
+  - `0` - no message
+  - `1` - at once, next to the obituary (a living assister also sees the obituary, as the victim's last attacker already does): `Assist count: 2 (46 damage to Ralle)` or `Assist count: 3 (leg hit on Ralle)`
+  - `2` - held back until the assister dies or the round ends, then printed as one line: `Assist count: 3 (46 damage to Ralle, leg hit on ThelonuzMonk)`
 
 ### Automatic Joining/Equipping/Menu
 For the lazy players under us, we have created three new commands to make things easier.
@@ -830,7 +873,7 @@ For the lazy players under us, we have created three new commands to make things
 **Commands:**
 - `auto_join [0/1/2]` - when on (1), the players will automatically join the team he was in during the last map. If set to 2, it will automatically join the team with the least players, or randomly if equal.
 - `auto_equip [0/1]` - when on (1), the players will automatically be given the equipment he had during the last map.
-- `auto_menu [0/1/2]` - when on (1), the menu will automatically open when you join the server. when set to (2), it will automatically render the menu AFTER the MOTD renders
+- `auto_menu [0/1/2]` - when on (1), the menu will automatically open when you join the server. when set to (2), it will automatically render the menu AFTER the MOTD renders. With (1), the MOTD goes to the console instead of the screen, except in modes that open no menu (deathmatch and jump without `dm_choose`)
 
 ### Automatic Demo Recording
 To ease the recording of demos by a client over several maps, we have implemented a feature which will let the client automatically record a demo on each new map. When enabled, the server will keep track of the recording of the client, and will create a demo of the map with the following name: date_time-map.dm2 In matchmode, the demo's name will be: date_time-team1_vs_team2-map.dm2
@@ -848,7 +891,7 @@ TNG offers a new spawn code for Teamplay. This mode prevents teams to spawn twic
 With the use of the ghost command, the client can get back when he has been disconnected and get your frags and stats back. Ghost does require the client to have the same nick and ip when using the ghost command.
 
 **Commands:**
-- `use_ghosts [0/1/2]` - when set to on (1), the server allows the clients to use the ghost command.  When set to (2), this will automatically restore ghost data on rejoin (if the ghost exists)
+- `use_ghosts [0/1/2]` - when set to on (1), the server allows the clients to use the ghost command.  When set to (2), this will automatically restore ghost data on rejoin (if the ghost exists). A ghost belongs to a returning player when the IP address matches (the port may differ, so it works after restarting the game) and either both have the same SteamID or, without a SteamID, the same name
 - `ghost` - this will restore the scores, stats, teams and items of the client. (client side)
 
 ### Bandolier behavior
@@ -951,7 +994,19 @@ The `use_mvd2` cvar controls server-side MVD recording behavior:
 
 In both modes, recording stops at map change, producing one demo file per map. Demo filenames follow the format `date_time-gamemode-map.mvd2`, or for matchmode: `date_time-team1_vs_team2-map.mvd2`.
 
+The demos can also carry match data for demo parsers:
+
+- `stats_feed [0/1]` - server cvar, default 1. Writes match data (kills, assists, rounds, per-weapon stats) into MVD2 demos for demo parsers. Teamplay only. Players in teams never receive it; spectators can ask for it. See `doc/stats-feed.md`.
+- `stats_live_ms [ms]` - server cvar, default 1000. How often the stats feed sends changed counters during a round. 0 sends them only at round end.
+
 The `mvd.lua` q2admin plugin triggered exclusively on matchmode chat messages ("The round will begin in X seconds!"), so it could never record deathmatch or non-match public servers. Setting `use_mvd2 2` replaces that plugin entirely.
+
+### Aimlog
+The aimlog writes every player's input, bullets and hits to a binary log on the server, for looking into suspected cheating and for measuring antilag. It is off by default, sends nothing to clients and changes nothing in the game. Tell your players if you turn it on. See `doc/aimlog.md` for the details and the file format.
+
+**Commands:**
+- `sv_aimlog [0/1/2]` (default: "0") - "1" logs everything, "2" leaves out the commands of spectators.
+- `sv_aimlog_dir [path]` (default: "aimlog") - Where the logs go: an absolute path, or relative to the directory the server runs in.
 
 ### Latency Compensation
 Antilag allows server operator to enable lag-compensation for aiming with hitscan weapons, useful for making high ping games more fair. Optionally, the server operator can enable interpolation along with antilag for aiming directly at player models to hit them. This has the side effect of being 'shot around corners', so the best use for this setting tends to be for matches where all players pings are very low.

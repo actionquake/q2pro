@@ -505,6 +505,8 @@ static void CL_AddPacketEntities(void)
     unsigned int        effects, renderfx;
     bool                has_alpha, has_trail;
 
+    const int laser_ent = CL_PredictLaserEntity();
+
     // bonus items rotate at a fixed rate
     autorotate = anglemod(cl.time * 0.1f);
 
@@ -518,6 +520,9 @@ static void CL_AddPacketEntities(void)
     for (pnum = 0; pnum < cl.frame.numEntities; pnum++) {
         i = (cl.frame.firstEntity + pnum) & PARSE_ENTITIES_MASK;
         s1 = &cl.entityStates[i];
+
+        if (s1->number == laser_ent)
+            continue;   // we draw our own dot
 
         cent = &cl_entities[s1->number];
 
@@ -993,6 +998,22 @@ static void CL_AddPacketEntities(void)
             else
                 V_AddLight(ent.origin, 200, 1, 1, 0);
         } else if (effects & EF_GIB) {
+            // Mark the world where the gib strikes it. lerp_origin is where
+            // it was last frame and ent.origin where it is now, so a trace
+            // between them catches the surface it hit this frame; over the
+            // gib's short life these land as an arc of blood radiating from
+            // the body. A gib skidding to rest keeps tracing the same spot,
+            // but stain_surface stops writing once the luxels are saturated,
+            // so a resting chunk quietly stops marking. Off by cvar, and
+            // only when a stainmap exists to write into.
+            if (cl_stain_gibs->integer && R_StainmapsActive()
+                && (cls.demo.playback || cl.sv_round_active)) {
+                trace_t gtr;
+                CL_Trace(&gtr, cent->lerp_origin, ent.origin,
+                         vec3_origin, vec3_origin, MASK_SOLID);
+                if (gtr.fraction < 1.0f)
+                    R_AddStain(gtr.endpos, 8, s1->number);
+            }
             CL_DiminishingTrail(cent, ent.origin, DT_GIB);
             has_trail = true;
         } else if (effects & EF_GRENADE) {
@@ -1521,6 +1542,7 @@ void CL_AddEntities(void)
     CL_CalcViewValues();
     CL_FinishViewValues();
     CL_AddPacketEntities();
+    CL_AddPredictedLaser();
     CL_AddTEnts();
     CL_AddParticles();
     CL_AddDLights();

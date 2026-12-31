@@ -23,9 +23,11 @@ cvar_t  *rcon_address;
 
 cvar_t  *cl_noskins;
 cvar_t  *cl_footsteps;
+cvar_t  *cl_stats_echo;
 cvar_t  *cl_timeout;
 cvar_t  *cl_predict;
 cvar_t  *cl_predict_crouch;
+cvar_t  *cl_predict_laser;
 cvar_t  *cl_gun;
 cvar_t  *cl_gunalpha;
 cvar_t  *cl_gunfov;
@@ -72,6 +74,7 @@ cvar_t  *cl_ignore_stufftext;
 cvar_t  *cl_allow_vid_restart;
 
 cvar_t  *cl_gibs;
+cvar_t  *cl_stain_gibs;
 cvar_t  *cl_flares;
 #if USE_FPS
 cvar_t  *cl_updaterate;
@@ -252,6 +255,18 @@ static void CL_UpdatePredictSetting(void)
     MSG_WriteByte(clc_setting);
     MSG_WriteShort(CLS_NOPREDICT);
     MSG_WriteShort(!cl_predict->integer);
+    MSG_FlushTo(&cls.netchan.message);
+}
+
+static void CL_UpdatePredictLaserSetting(void)
+{
+    if (cls.netchan.protocol != PROTOCOL_VERSION_AQTION) {
+        return;
+    }
+
+    MSG_WriteByte(clc_setting);
+    MSG_WriteShort(CLS_PREDICTLASER);
+    MSG_WriteShort(cl_predict_laser->integer > 0);
     MSG_FlushTo(&cls.netchan.message);
 }
 
@@ -1745,6 +1760,7 @@ void CL_Begin(void)
     CL_UpdatePredictSetting();
     CL_UpdateRecordingSetting();
     CL_UpdateFlaresSetting();
+    CL_UpdatePredictLaserSetting();
 }
 
 /*
@@ -2643,6 +2659,12 @@ static void cl_updaterate_changed(cvar_t *self)
 }
 #endif
 
+static void cl_predict_laser_changed(cvar_t *self)
+{
+    memset(&cl.laser, 0, sizeof(cl.laser));
+    CL_UpdatePredictLaserSetting();
+}
+
 static void cl_flares_changed(cvar_t *self)
 {
     CL_UpdateFlaresSetting();
@@ -2761,12 +2783,15 @@ static void CL_InitLocal(void)
     cl_gun_y = Cvar_Get("cl_gun_y", "0", 0);
     cl_gun_z = Cvar_Get("cl_gun_z", "0", 0);
     cl_footsteps = Cvar_Get("cl_footsteps", "1", 0);
+    cl_stats_echo = Cvar_Get("cl_stats_echo", "0", 0);	// print the server's stats feed lines (svc_userstatistic)
     cl_footsteps->changed = cl_footsteps_changed;
     cl_noskins = Cvar_Get("cl_noskins", "0", 0);
     cl_noskins->changed = cl_noskins_changed;
     cl_predict = Cvar_Get("cl_predict", "1", 0);
     cl_predict->changed = cl_predict_changed;
 	cl_predict_crouch = Cvar_Get("cl_predict_crouch", "1", 0);
+    cl_predict_laser = Cvar_Get("cl_predict_laser", "1", CVAR_ARCHIVE);
+    cl_predict_laser->changed = cl_predict_laser_changed;
     cl_kickangles = Cvar_Get("cl_kickangles", "1", CVAR_CHEAT);
     cl_warn_on_fps_rounding = Cvar_Get("cl_warn_on_fps_rounding", "1", 0);
     cl_maxfps = Cvar_Get("cl_maxfps", "62", 0);
@@ -2829,6 +2854,11 @@ static void CL_InitLocal(void)
     cl_dlight_hacks = Cvar_Get("cl_dlight_hacks", "0", 0);
 
     cl_gibs = Cvar_Get("cl_gibs", "1", 0);
+    // Whether gibs and the heavy-blood burst leave stains on the world,
+    // separate from gl_stainmaps (which has to be on for any of it). A
+    // gib's flight is traced and marked where it strikes; the burst pools
+    // a big splat where the body came apart.
+    cl_stain_gibs = Cvar_Get("cl_stain_gibs", "1", CVAR_ARCHIVE);
     cl_gibs->changed = cl_gibs_changed;
 
     cl_flares = Cvar_Get("cl_flares", "1", 0);

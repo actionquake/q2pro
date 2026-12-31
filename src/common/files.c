@@ -3000,9 +3000,8 @@ void FS_File_g(const char *path, const char *ext, unsigned flags, genctx_t *ctx)
 
     for (i = 0; i < numFiles; i++) {
         s = list[i];
-        if (ctx->count < ctx->size && !strncmp(s, ctx->partial, ctx->length)) {
-            ctx->matches = Z_Realloc(ctx->matches, Q_ALIGN(ctx->count + 1, MIN_MATCHES) * sizeof(char *));
-            ctx->matches[ctx->count++] = s;
+        if (ctx->count < ctx->size && Prompt_MatchPartial(ctx, s)) {
+            Prompt_PushMatch(ctx, s, MATCH_NAME);
         } else {
             Z_Free(s);
         }
