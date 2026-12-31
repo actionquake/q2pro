@@ -42,13 +42,41 @@ env:
     -Dx11=disabled
     -Dicmp-errors=disabled
 
+permissions:
+  contents: read
+
 # Cancel superseded runs on the same ref so pushes do not pile up.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# PRs build a quick sanity set (msvc, linux gcc x86_64, linux arm64), plus the
+# plain Mac builds when the PR touches Mac/build files. Everything else runs on
+# push; the turnkey bundles run only for the aqtion branch.
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      mac: ${{ steps.files.outputs.mac }}
+    steps:
+      - id: files
+        run: |
+          if gh pr diff "$PR" -R "$GITHUB_REPOSITORY" --name-only |
+             grep -qE '^(\.ci/(mac/|config_apple|.*darwin)|\.github/workflows/build\.yml|meson|subprojects/)'; then
+            echo mac=true >> "$GITHUB_OUTPUT"
+          else
+            echo mac=false >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+
   mingw:
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -85,6 +113,7 @@ jobs:
             builddir/gamex86_64.dll
 
   msvc:
+    if: github.repository == 'actionquake/q2pro'
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
@@ -99,11 +128,11 @@ jobs:
           path: subprojects/packagecache
           key: ${{ hashFiles('subprojects/*.wrap') }}
 
-      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: ${{ matrix.arch }}
 
-      - uses: ilammy/setup-nasm@v1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1
 
       - name: Install dependencies
         run: pip3 install --no-input meson ninja
@@ -123,12 +152,13 @@ jobs:
             builddir/gamex86_64.dll
 
   linux64:
+    if: github.repository == 'actionquake/q2pro'
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     #runs-on: [self-hosted, x86]
     strategy:
       matrix:
-        cc: [gcc, clang]
+        cc: ${{ github.event_name == 'pull_request' && fromJSON('["gcc"]') || fromJSON('["gcc", "clang"]') }}
     steps:
       - uses: actions/checkout@v6
 
@@ -175,7 +205,10 @@ jobs:
             builddir/gamex86_64.so
 
   linuxARM64:
-    runs-on: [self-hosted, ARM64]
+    # GitHub-hosted ubuntu-22.04 arm64 so the binary links against glibc 2.35
+    # and runs in the ubuntu:22.04 server image (a self-hosted Pi 5 on Debian 13 produced glibc 2.38+ binaries).
+    if: github.repository == 'actionquake/q2pro'
+    runs-on: ubuntu-22.04-arm
     timeout-minutes: 30
     strategy:
       matrix:
@@ -183,14 +216,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # - name: Install dependencies
-      #   run: |
-      #     sudo apt-get update
-      #     sudo apt-get install -y meson libsdl2-dev libopenal-dev \
-      #     libpng-dev libjpeg-dev zlib1g-dev mesa-common-dev \
-      #     libcurl4-gnutls-dev libx11-dev libxi-dev \
-      #     libwayland-dev wayland-protocols libdecor-0-dev patchelf \
-      #     libogg-dev libvorbis-dev
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson libsdl2-dev libopenal-dev \
+          libpng-dev libjpeg-dev zlib1g-dev mesa-common-dev \
+          libcurl4-openssl-dev libx11-dev libxi-dev \
+          libwayland-dev wayland-protocols libdecor-0-dev \
+          libavcodec-dev libavformat-dev libavutil-dev \
+          libswresample-dev libswscale-dev \
+          uuid-dev
+
+      - name: Install libjansson libs from source
+        run: |
+          wget https://github.com/akheron/jansson/releases/download/v2.14/jansson-2.14.tar.gz
+          tar xfz jansson-2.14.tar.gz && cd jansson-2.14
+          CFLAGS="-fPIC" ./configure
+          make && sudo make install
 
       - name: Build
         run: |
@@ -213,6 +255,8 @@ jobs:
             builddir/gamearm64.so
 
   fedora:
+    # self-hosted: never on PRs, so fork code never runs on our own machines.
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: [self-hosted, linux, fedora]
     timeout-minutes: 30
     steps:
@@ -248,16 +292,31 @@ jobs:
             builddir/gamex86_64.so
 
   darwin:
+    needs: changes
+    if: ${{ !cancelled() && github.repository == 'actionquake/q2pro' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 
+      # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
+      # openssl/cmake/... from source and blows the job timeout. MacPorts still
+      # publishes prebuilt x86_64 archives; a port without one (e.g. a fresh
+      # version bump) falls back to a source build, small for leaf ports.
+      - name: Install MacPorts
+        run: |
+          curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
+          sudo installer -pkg MacPorts-$MPV-15-Sequoia.pkg -target /
+          echo /opt/local/bin  >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+        env:
+          MPV: "2.12.7"
+
       - name: Install dependencies
         run: |
-          brew install pkg-config meson libpng sdl2 \
-          openal-soft zlib curl ffmpeg jpeg-turbo \
-          ossp-uuid jansson
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N install pkgconfig meson libpng libsdl2 openal-soft zlib curl libjpeg-turbo ossp-uuid jansson
 
       - name: Build
         run: |
@@ -265,7 +324,9 @@ jobs:
           meson compile -vC builddir
         env:
           CC: "gcc"
-          PKG_CONFIG_PATH: "/usr/local/opt/openal-soft/lib/pkgconfig"
+          PKG_CONFIG_PATH: "/opt/local/lib/pkgconfig"
+          # meson.build hard-codes -luuid with no -L; MacPorts libs are off the default linker path
+          LIBRARY_PATH: "/opt/local/lib"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Set binaries as executable
@@ -282,6 +343,12 @@ jobs:
             builddir/gamex86_64.dylib
 
   darwin-arm64:
+    # Serialize the two macos-latest (arm64) jobs: the hosted arm64 pool is
+    # capacity-limited, so run the turnkey build first and this one after it.
+    # !cancelled() = still run if the turnkey job failed (needs alone would skip it).
+    needs: [changes, darwin-arm64-turnkey]
+    if: ${{ !cancelled() && github.repository == 'actionquake/q2pro' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.mac == 'true') }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -324,6 +391,7 @@ jobs:
   # @executable_path/../Frameworks/ — player needs zero brew installs.
   # Game data (baseaq/, action/) is expected ALONGSIDE the .app, not inside.
   darwin-arm64-turnkey:
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -348,7 +416,10 @@ jobs:
 
       - name: Build
         run: |
-          meson setup ${{ env.MESON_ARGS }} ${{ env.MESON_ARGS_MAC }} builddir
+          # libpng: build the meson wrap statically instead of bundling the Homebrew
+          # bottle, whose dylib targets the runner's macOS (14.0 Intel / 26.0 arm64)
+          # and would make the .app refuse to run on older macOS. Later -Dwrap_mode wins.
+          meson setup ${{ env.MESON_ARGS }} ${{ env.MESON_ARGS_MAC }} -Dwrap_mode=default --force-fallback-for=libpng builddir
           meson compile -vC builddir
         env:
           CC: "gcc"
@@ -470,14 +541,29 @@ jobs:
   # is independently testable. (A future "lipo into universal" job can
   # combine the two .app bundles.)
   darwin-x86_64-turnkey:
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
 
+      # Intel: Homebrew has no bottles for macOS 15 Intel, so brew compiles
+      # openssl/cmake/... from source and blows the job timeout. MacPorts still
+      # publishes prebuilt x86_64 archives; a port without one (e.g. a fresh
+      # version bump) falls back to a source build, small for leaf ports.
+      - name: Install MacPorts
+        run: |
+          curl -fsSLO https://github.com/macports/macports-base/releases/download/v$MPV/MacPorts-$MPV-15-Sequoia.pkg
+          sudo installer -pkg MacPorts-$MPV-15-Sequoia.pkg -target /
+          echo /opt/local/bin  >> "$GITHUB_PATH"
+          echo /opt/local/sbin >> "$GITHUB_PATH"
+        env:
+          MPV: "2.12.7"
+
       - name: Install build + bundling dependencies
         run: |
-          brew install pkg-config meson cmake libpng openal-soft zlib curl ffmpeg jpeg-turbo ossp-uuid jansson dylibbundler
+          sudo /opt/local/bin/port -N selfupdate
+          sudo /opt/local/bin/port -N install pkgconfig meson cmake libpng openal-soft zlib curl libjpeg-turbo ossp-uuid jansson dylibbundler
 
       - name: Build real SDL2 from source (Homebrew sdl2 is sdl2-compat, which dlopens SDL3 at runtime and can't be bundled)
         run: |
@@ -494,11 +580,16 @@ jobs:
 
       - name: Build
         run: |
-          meson setup ${{ env.MESON_ARGS }} ${{ env.MESON_ARGS_MAC }} builddir
+          # libpng: build the meson wrap statically instead of bundling the Homebrew
+          # bottle, whose dylib targets the runner's macOS (14.0 Intel / 26.0 arm64)
+          # and would make the .app refuse to run on older macOS. Later -Dwrap_mode wins.
+          meson setup ${{ env.MESON_ARGS }} ${{ env.MESON_ARGS_MAC }} -Dwrap_mode=default --force-fallback-for=libpng builddir
           meson compile -vC builddir
         env:
           CC: "gcc"
-          PKG_CONFIG_PATH: "/Users/runner/sdl2/lib/pkgconfig:/usr/local/opt/openal-soft/lib/pkgconfig"
+          PKG_CONFIG_PATH: "/Users/runner/sdl2/lib/pkgconfig:/opt/local/lib/pkgconfig"
+          # meson.build hard-codes -luuid with no -L; MacPorts libs are off the default linker path
+          LIBRARY_PATH: "/opt/local/lib"
           CFLAGS: "-mmacosx-version-min=10.7"
 
       - name: Assemble AQtion.app bundle
@@ -529,6 +620,7 @@ jobs:
             -x "$APP/Contents/MacOS/action/gamex86_64.dylib" \
             -d "$APP/Contents/Frameworks/" \
             -s /Users/runner/sdl2/lib \
+            -s /opt/local/lib \
             -p "@executable_path/../Frameworks/" </dev/null
 
       - name: Dedupe LC_RPATH (dyld aborts on duplicates)
@@ -604,6 +696,7 @@ jobs:
   # The artifact holds ONE file, AQtion-darwin-universal.zip (ditto), so the
   # release step can download it unpacked and attach it without a nested zip.
   darwin-universal-turnkey:
+    if: github.repository == 'actionquake/q2pro' && github.ref == 'refs/heads/aqtion'
     needs: [darwin-arm64-turnkey, darwin-x86_64-turnkey]
     runs-on: macos-15-intel
     timeout-minutes: 15
@@ -665,6 +758,7 @@ jobs:
   # set "linux_runtime" "sniper" so Steam launches the game inside the
   # Sniper container automatically.
   linux-steam-sniper:
+    if: github.repository == 'actionquake/q2pro' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:

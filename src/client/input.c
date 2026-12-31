@@ -46,7 +46,12 @@ static cvar_t    *freelook;
 static cvar_t    *lookspring;
 static cvar_t    *lookstrafe;
 static cvar_t    *sensitivity;
-static cvar_t    *oldsens;
+#if USE_AQTION
+static cvar_t    *cl_zoom_autosens;
+static cvar_t    *cl_zoom_2x;
+static cvar_t    *cl_zoom_4x;
+static cvar_t    *cl_zoom_6x;
+#endif
 
 static cvar_t    *m_pitch;
 static cvar_t    *m_yaw;
@@ -442,6 +447,36 @@ static float autosens_y;
 
 /*
 ================
+CL_Sensitivity
+
+Sensitivity for the current sniper zoom level. The zoom cvars only override
+the value used here, the sensitivity cvar itself is never modified.
+================
+*/
+static float CL_Sensitivity(void)
+{
+#if USE_AQTION
+    if (cl_zoom_autosens->value) {
+        const cvar_t *zoom = NULL;
+
+        // use FOV sent by server, cl.fov_x is interpolated between zoom levels
+        if (cl.frame.ps.fov == 45)
+            zoom = cl_zoom_2x;
+        else if (cl.frame.ps.fov == 20)
+            zoom = cl_zoom_4x;
+        else if (cl.frame.ps.fov == 10)
+            zoom = cl_zoom_6x;
+
+        if (zoom && zoom->value)
+            return zoom->value;
+    }
+#endif
+
+    return sensitivity->value;
+}
+
+/*
+================
 CL_MouseMove
 ================
 */
@@ -479,7 +514,7 @@ static void CL_MouseMove(void)
     Cvar_ClampValue(m_accel, 0, 1);
 
     speed = sqrtf(mx * mx + my * my);
-    speed = sensitivity->value + speed * m_accel->value;
+    speed = CL_Sensitivity() + speed * m_accel->value;
 
     mx *= speed;
     my *= speed;
@@ -714,7 +749,13 @@ void CL_RegisterInput(void)
     lookspring = Cvar_Get("lookspring", "0", CVAR_ARCHIVE);
     lookstrafe = Cvar_Get("lookstrafe", "0", CVAR_ARCHIVE);
     sensitivity = Cvar_Get("sensitivity", "3", CVAR_ARCHIVE);
-    oldsens = Cvar_Get("oldsens", sensitivity->string, CVAR_NOARCHIVE);
+#if USE_AQTION
+    Cvar_Get("oldsens", sensitivity->string, CVAR_NOARCHIVE); // unused, kept for existing configs
+    cl_zoom_autosens = Cvar_Get("cl_zoom_autosens", "0", CVAR_ARCHIVE);
+    cl_zoom_2x = Cvar_Get("cl_zoom_2x", "0", CVAR_ARCHIVE);
+    cl_zoom_4x = Cvar_Get("cl_zoom_4x", "0", CVAR_ARCHIVE);
+    cl_zoom_6x = Cvar_Get("cl_zoom_6x", "0", CVAR_ARCHIVE);
+#endif
 
     m_pitch = Cvar_Get("m_pitch", "0.022", CVAR_ARCHIVE);
     m_yaw = Cvar_Get("m_yaw", "0.022", 0);

@@ -889,6 +889,16 @@ static LRESULT WINAPI Win_MainWndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
     return DefWindowProc(hWnd, uMsg, wParam, lParam);
 }
 
+// Windows has already applied keyboard layout, Shift, AltGr and dead keys
+static void char_event(WPARAM wParam)
+{
+    // Ctrl + Space and such, but not AltGr
+    if (Key_IsDown(K_CTRL) && !Key_IsDown(K_ALT))
+        return;
+
+    Key_CharEvent(wParam);
+}
+
 /*
 ============
 Win_PumpEvents
@@ -899,13 +909,18 @@ void Win_PumpEvents(void)
     MSG        msg;
 
     win.lastMsgTime = Sys_Milliseconds();
-    while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+    // use wide version to get WM_CHAR as UTF-16 regardless of system code page
+    while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) {
             Com_Quit(NULL, ERR_DISCONNECT);
             break;
         }
         TranslateMessage(&msg);
-        DispatchMessage(&msg);
+        if (msg.message == WM_CHAR) {
+            char_event(msg.wParam);
+            continue;
+        }
+        DispatchMessageW(&msg);
     }
 
     if (win.mode_changed) {

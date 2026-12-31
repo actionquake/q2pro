@@ -84,6 +84,30 @@ void InitTookDamage(void)
 	}
 }
 
+// Copy every client's took_damage counter (taken between HC barrels)
+void Stats_TookDamageSnapshot(int *out)
+{
+	int i;
+
+	for (i = 0; i < game.maxclients; i++)
+		out[i] = game.clients[i].took_damage;
+}
+
+// M3/HC stats: one hit per player hit by at least one pellet of this shell
+// (pellets are never counted on their own). before = snapshot taken before
+// this shell, NULL = took_damage was cleared right before it.
+// Teammates count when friendly fire actually hurt them.
+void Stats_ShellHits(edict_t *self, int mod, const int *before)
+{
+	int i;
+	gclient_t *cl;
+
+	for (i = 0, cl = game.clients; i < game.maxclients; i++, cl++) {
+		if (cl->took_damage > (before ? before[i] : 0))
+			Stats_AddHit(self, mod, LOC_NO);
+	}
+}
+
 /*
 =================
 fire_lead
@@ -120,6 +144,8 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 			VectorCopy (start, water_start);
 			content_mask &= ~MASK_WATER;
 		}
+
+		Aimlog_Shot(self, start, aimdir, end, r, u, hspread, vspread, mod, false, water);
 
 		PRETRACE();
 		tr = gi.trace (start, NULL, NULL, end, self, content_mask);
@@ -299,6 +325,8 @@ static void fire_lead_ap(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		VectorCopy (start, water_start);
 		content_mask &= ~MASK_WATER;
 	}
+
+	Aimlog_Shot(self, start, aimdir, end, r, u, hspread, vspread, mod, true, water);
 
 	ignore = self;
 
@@ -578,11 +606,7 @@ void ProduceShotgunDamageReport (edict_t *self)
 	}
 	gi.cprintf(self, PRINT_HIGH, "You hit %s in the body\n", textbuf);
 
-	// TNG Stats
-	if (self->client->curr_weap == M3_NUM)
-		Stats_AddHit(self, MOD_M3, LOC_NO);
-	else if (self->client->curr_weap == HC_NUM)
-		Stats_AddHit(self, MOD_HC, LOC_NO);
+	// TNG Stats: hits are counted per shell in Stats_ShellHits
 }
 
 
@@ -703,7 +727,7 @@ fire_grenade
 static void Grenade_Explode (edict_t *ent)
 {
 	vec3_t origin;
-	int mod;
+	int mod, hurt;
 
 	if (ent->owner->client)
 		PlayerNoise (ent->owner, ent->s.origin, PNOISE_IMPACT);
@@ -733,7 +757,13 @@ static void Grenade_Explode (edict_t *ent)
 	else
 		mod = MOD_G_SPLASH;
 
-	T_RadiusDamage(ent, ent->owner, ent->dmg, ent->enemy, ent->dmg_radius, mod);
+	hurt = T_RadiusDamage(ent, ent->owner, ent->dmg, ent->enemy, ent->dmg_radius, mod);
+
+	// One grenade hit per player hurt (splash can hit several, accuracy may exceed 100%)
+	if ((mod == MOD_HG_SPLASH || mod == MOD_HELD_GRENADE) && ent->owner && ent->owner->client) {
+		while (hurt-- > 0)
+			Stats_AddHit(ent->owner, MOD_HG_SPLASH, 0);
+	}
 
 	VectorMA(ent->s.origin, -0.02, ent->velocity, origin);
 	gi.WriteByte(svc_temp_entity);
@@ -850,8 +880,9 @@ void fire_grenade2 (edict_t * self, vec3_t start, vec3_t aimdir, int damage,
 		grenade->spawnflags = 1;
 	//grenade->s.sound = gi.soundindex("weapons/hgrenc1b.wav");
 
-	// Track grenade thrown stat
-	self->client->resp.gunstats[MOD_HG_SPLASH].shots++;
+	// Every grenade thrown or dropped is a grenade shot
+	if (self->client)
+		Stats_AddShot(self, MOD_HG_SPLASH);
 
 	if (timer <= 0) {
 		Grenade_Explode(grenade);
@@ -871,6 +902,7 @@ void kick_attack (edict_t *ent)
 	vec3_t forward, right;
 	vec3_t offset;
 	int damage = 20, kick = 400, friendlyFire = 0;
+	int prev_health;
 	trace_t tr;
 	vec3_t end;
 	char *genderstr;
@@ -924,13 +956,15 @@ void kick_attack (edict_t *ent)
 		// zucc stop powerful upwards kicking
 		//forward[2] = 0;
 		// glass fx
+		prev_health = tr.ent->health;
 		if (Q_stricmp(tr.ent->classname, "func_explosive") == 0)
 			CGF_SFX_ShootBreakableGlass(tr.ent, ent, &tr, MOD_KICK);
 		else
 			T_Damage(tr.ent, ent, ent, forward, tr.endpos, tr.plane.normal, damage, kick, 0, MOD_KICK);
 
-		// Stat add
-		Stats_AddHit(ent, MOD_KICK, LOC_NO);
+		// Stat add: kicks are hits only, on players
+		if (tr.ent->client)
+			Stats_AddHit(ent, MOD_KICK, 0);
 		// Stat end
 		gi.sound(ent, CHAN_WEAPON, level.snd_kick, 1, ATTN_NORM, 0);
 		PlayerNoise (ent, ent->s.origin, PNOISE_SELF);
@@ -951,9 +985,15 @@ void kick_attack (edict_t *ent)
 
 			gi.cprintf(tr.ent, PRINT_HIGH,	"%s kicked your weapon from your hands!\n", ent->client->pers.netname);
 
-		} else if(tr.ent->client && tr.ent->client->ctf_grapple && tr.ent->client->ctf_grapplestate == CTF_GRAPPLE_STATE_FLY) {
-			// hifi: if the player is shooting a grapple, lose it's focus
-			CTFPlayerResetGrapple(tr.ent);
+		} else {
+			// the disarm message above already tells the kicker they connected
+			if (tr.ent->client && tr.ent->health < prev_health)
+				gi.cprintf(ent, PRINT_HIGH, "You kicked %s\n", tr.ent->client->pers.netname);
+
+			if(tr.ent->client && tr.ent->client->ctf_grapple && tr.ent->client->ctf_grapplestate == CTF_GRAPPLE_STATE_FLY) {
+				// hifi: if the player is shooting a grapple, lose it's focus
+				CTFPlayerResetGrapple(tr.ent);
+			}
 		}
 	}
 }
@@ -964,6 +1004,7 @@ void punch_attack(edict_t * ent)
 	vec3_t start, forward, right, offset, end;
 	int damage = 7, kick = 100, friendlyFire = 0;
 	int randmodify;
+	int prev_health;
 	trace_t tr;
 	char *genderstr;
 
@@ -1010,10 +1051,13 @@ void punch_attack(edict_t * ent)
 			if (tr.ent->waterlevel)
 				kick /= 2;
 
+			prev_health = tr.ent->health;
 			T_Damage(tr.ent, ent, ent, forward, tr.endpos, tr.plane.normal,
 				damage, kick, 0, MOD_PUNCH);
-			// Stat add
-			Stats_AddHit(ent, MOD_PUNCH, LOC_NO);
+			// Stat add: every punch is a shot, hits only on players
+			Stats_AddShot(ent, MOD_PUNCH);
+			if (tr.ent->client)
+				Stats_AddHit(ent, MOD_PUNCH, 0);
 			// Stat end
 			gi.sound(ent, CHAN_WEAPON, level.snd_kick, 1, ATTN_NORM, 0);
 			PlayerNoise(ent, ent->s.origin, PNOISE_SELF);
@@ -1034,6 +1078,9 @@ void punch_attack(edict_t * ent)
 				gi.cprintf(tr.ent, PRINT_HIGH, "%s hit your weapon from your hands!\n",
 					ent->client->pers.netname);
 			}
+			// the disarm message above already tells the puncher they connected
+			else if (tr.ent->client && tr.ent->health < prev_health)
+				gi.cprintf(ent, PRINT_HIGH, "You hit %s\n", tr.ent->client->pers.netname);
 			return;
 		}
 	}

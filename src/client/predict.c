@@ -306,3 +306,110 @@ void CL_PredictMovement(void)
     VectorScale(pm.s.velocity, 0.125f, cl.predicted_velocity);
     VectorCopy(pm.viewangles, cl.predicted_angles);
 }
+
+/*
+===============================================================================
+
+LASER DOT (AQtion)
+
+The server moves our laser dot once per server frame and we then interpolate
+it, so it trails our aim by about a frame plus ping. With cl_predict_laser we
+draw it ourselves where we aim now, and hide the server's version.
+
+Only the picture changes. The server still decides if there is a laser and
+where the bullets go, and everyone else sees the server's dot.
+
+===============================================================================
+*/
+
+#define LASER_STALE_MSEC    350     // server state older than this is no use
+
+void CL_ParseLaserState(int value)
+{
+    if (cls.demo.playback)
+        return;
+
+    cl.laser.oldkick = value && cl.laser.state ? cl.laser.kick : 0;
+    cl.laser.kick = LASER_KICK(value) * -0.1f;
+    cl.laser.state = value;
+    cl.laser.time = cls.realtime;
+}
+
+static bool laser_active(void)
+{
+    return cl_predict_laser->integer > 0 && !cls.demo.playback
+        && cl.laser.state && cls.realtime - cl.laser.time < LASER_STALE_MSEC
+        && cl.frame.ps.stats[STAT_HEALTH] > 0
+        && cl.frame.ps.pmove.pm_type == PM_NORMAL;
+}
+
+// The server's version of our dot, hidden while we draw our own.
+int CL_PredictLaserEntity(void)
+{
+    return laser_active() ? LASER_ENTITY(cl.laser.state) : 0;
+}
+
+void CL_AddPredictedLaser(void)
+{
+    vec3_t start, end, angles, forward, right;
+    entity_t dot;
+    trace_t tr;
+    float height, dist;
+    int i, style, mask;
+
+    if (!laser_active())
+        return;
+
+    // same line as the bullets: eye height, our aim, weapon ride up
+    if (cl_predict->integer && (cl_predict_crouch->integer == 2 || (cl_predict_crouch->integer && cl.view_predict)))
+        height = cl.predicted_viewheight[1]
+            - (cl.predicted_viewheight[1] - cl.predicted_viewheight[0]) * CL_KEYLERPFRAC;
+    else
+        height = cl.oldframe.ps.viewoffset[2]
+            + cl.lerpfrac * (cl.frame.ps.viewoffset[2] - cl.oldframe.ps.viewoffset[2]);
+
+    VectorCopy(cl.predicted_angles, angles);
+    angles[PITCH] += cl.laser.oldkick + CL_KEYLERPFRAC * (cl.laser.kick - cl.laser.oldkick);
+    AngleVectors(angles, forward, right, NULL);
+
+    style = LASER_STYLE(cl.laser.state);
+    if (style == 1)
+        height -= 8;
+
+    VectorCopy(cl.playerEntityOrigin, start);
+    start[2] += height;
+    if (style && info_hand->integer != 2)
+        VectorMA(start, info_hand->integer == 1 ? -8 : 8, right, start);
+    VectorMA(start, 8192, forward, end);
+
+    mask = CONTENTS_SOLID | CONTENTS_MONSTER | CONTENTS_DEADMONSTER;
+    if (cl.csr.extended)
+        mask |= CONTENTS_PLAYER;
+    CL_Trace(&tr, start, end, vec3_origin, vec3_origin, mask);
+
+    if (tr.fraction == 1 || (tr.surface && (tr.surface->flags & SURF_SKY)))
+        return;
+
+    memset(&dot, 0, sizeof(dot));
+    dot.model = cl.model_draw[LASER_MODEL(cl.laser.state)];
+    if (!dot.model)
+        return;
+    VectorMA(tr.endpos, -4, forward, dot.origin);
+
+    // V_RenderView moves the camera by this much after us
+    for (i = 0; i < 3; i++)
+        dot.origin[i] += 1.0f / 16;
+
+    // The screen has an even number of pixels, so crosshairs are centered on
+    // the pixel right of and below the exact middle. Go there too.
+    if (cl.refdef.width > 0 && cl.refdef.height > 0) {
+        dist = Distance(start, tr.endpos) - 4;
+        VectorMA(dot.origin, dist * tanf(cl.refdef.fov_x * (M_PIf / 360)) / cl.refdef.width, cl.v_right, dot.origin);
+        VectorMA(dot.origin, -dist * tanf(cl.refdef.fov_y * (M_PIf / 360)) / cl.refdef.height, cl.v_up, dot.origin);
+    }
+
+    VectorCopy(dot.origin, dot.oldorigin);
+    dot.flags = RF_TRANSLUCENT;
+    dot.alpha = 0.70f;
+    V_AddEntity(&dot);
+}

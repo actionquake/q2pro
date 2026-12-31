@@ -186,6 +186,13 @@ typedef struct {
 	unsigned    predicted_viewheight_frame;
     vec3_t      prediction_error;
 
+    // own laser dot, see the end of predict.c
+    struct {
+        int         state;          // last SVS_LASER
+        float       kick, oldkick;
+        unsigned    time;
+    } laser;
+
     // rebuilt each valid frame
     centity_t       *solidEntities[MAX_PACKET_ENTITIES];
     int             numSolidEntities;
@@ -289,6 +296,10 @@ typedef struct {
 
     char        mapname[MAX_QPATH]; // short format - q2dm1, etc
 
+    // round in progress (or the LIGHTS/ACTION countdown running), read
+    // off the mod's own prints - stains are only made inside one
+    bool        sv_round_active;
+
 #if USE_AUTOREPLY
     unsigned    reply_time;
     unsigned    reply_delta;
@@ -387,6 +398,8 @@ typedef struct {
     list_t      entry;
     dltype_t    type;
     dlstate_t   state;
+    bool        override;       // saved under override/: the server's version of a file we have (cl_map_override)
+    bool        udp_only;       // from the game server itself: the HTTP layer leaves it alone
     char        path[1];
 } dlqueue_t;
 
@@ -468,7 +481,7 @@ typedef struct {
         int         percent;            // how much downloaded
         int64_t     position;           // how much downloaded (in bytes)
         qhandle_t   file;               // UDP file transfer from server
-        char        temp[MAX_QPATH + 4];// account 4 bytes for .tmp suffix
+        char        temp[MAX_QPATH + 16];// room for override/ and the .tmp suffix
 #if USE_ZLIB
         z_stream    z;                  // UDP download zlib stream
 #endif
@@ -548,7 +561,9 @@ extern cvar_t   *cl_gun_y;
 extern cvar_t   *cl_gun_z;
 extern cvar_t   *cl_predict;
 extern cvar_t   *cl_predict_crouch;
+extern cvar_t   *cl_predict_laser;
 extern cvar_t   *cl_footsteps;
+extern cvar_t   *cl_stats_echo;
 extern cvar_t   *cl_noskins;
 extern cvar_t   *cl_kickangles;
 extern cvar_t   *cl_rollhack;
@@ -592,7 +607,9 @@ extern cvar_t   *cl_disconnectcmd;
 extern cvar_t   *cl_changemapcmd;
 extern cvar_t   *cl_beginmapcmd;
 
+extern cvar_t   *cl_map_override;
 extern cvar_t   *cl_gibs;
+extern cvar_t   *cl_stain_gibs;
 extern cvar_t   *cl_flares;
 
 extern cvar_t   *cl_thirdperson;
@@ -693,6 +710,8 @@ void CL_UpdateConfigstring(int index);
 // download.c
 //
 int CL_QueueDownload(const char *path, dltype_t type);
+int CL_QueueDownloadEx(const char *path, dltype_t type, bool override, bool udp_only);
+void CL_RemoveOverride(const char *path, const char *suffix);
 bool CL_IgnoreDownload(const char *path);
 void CL_FinishDownload(dlqueue_t *q);
 void CL_CleanupDownloads(void);
@@ -857,6 +876,7 @@ void CL_PlayFootstepSfx(int step_id, int entnum, float volume, float attenuation
 void CL_RegisterTEntSounds(void);
 void CL_RegisterTEntModels(void);
 void CL_ParseTEnt(void);
+void CL_StainFromMVDMulticast(const byte *data, size_t len);
 void CL_AddTEnts(void);
 void CL_ClearTEnts(void);
 void CL_InitTEnts(void);
@@ -869,6 +889,9 @@ void CL_PredictAngles(void);
 void CL_PredictMovement(void);
 void CL_CheckPredictionError(void);
 void CL_Trace(trace_t *tr, const vec3_t start, const vec3_t end, const vec3_t mins, const vec3_t maxs, int contentmask);
+void CL_ParseLaserState(int value);
+int CL_PredictLaserEntity(void);
+void CL_AddPredictedLaser(void);
 
 
 //
@@ -1091,16 +1114,18 @@ void CL_InitAscii(void);
 void HTTP_Init(void);
 void HTTP_Shutdown(void);
 void HTTP_SetServer(const char *url);
-int HTTP_QueueDownload(const char *path, dltype_t type);
+int HTTP_QueueDownload(const char *path, dltype_t type, bool override);
 void HTTP_RunDownloads(void);
 void HTTP_CleanupDownloads(void);
+bool HTTP_Downloading(void);        // the HTTP layer is taking the queue's entries
 #else
 #define HTTP_Init()                     (void)0
 #define HTTP_Shutdown()                 (void)0
 #define HTTP_SetServer(url)             (void)0
-#define HTTP_QueueDownload(path, type)  Q_ERR(ENOSYS)
+#define HTTP_QueueDownload(path, type, override)  Q_ERR(ENOSYS)
 #define HTTP_RunDownloads()             (void)0
 #define HTTP_CleanupDownloads()         (void)0
+#define HTTP_Downloading()              false
 #endif
 
 //

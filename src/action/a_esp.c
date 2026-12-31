@@ -103,74 +103,88 @@ int _EspDistanceFromEdict(edict_t *ent, edict_t *target)
 }
 
 /*
+Returns true if a bonus last given at frame `last` (0 = never) may be given again
+*/
+static qboolean _EspBonusReady(int last)
+{
+	return !last || level.realFramenum - last >= ESP_BONUS_COOLDOWN;
+}
+
+/*
+Returns the leader of this team, or NULL if there is none or they are dead
+*/
+static edict_t *_EspLivingLeader(int teamNum)
+{
+	edict_t *leader = teams[teamNum].leader;
+
+	if (!leader || !leader->inuse || !IS_ALIVE(leader))
+		return NULL;
+	return leader;
+}
+
+/*
 Espionage Defender Leader Bonus
 */
 void _EspBonusDefendLeader(edict_t *targ, edict_t *attacker)
 {
-	edict_t *leader = NULL;
+	edict_t *leader;
 
 	// You can't defend a leader on a team that doesn't have one
 	if (attacker->client->resp.team == TEAM2 && espsettings.esp_mode == ESPMODE_ETV)
 		return;
 
-	if (IS_LEADER(targ))
-		leader = targ;
-	/*
-	Leader protection bonus
-	*/
-	if (leader && leader != attacker && attacker->client->resp.team == leader->client->resp.team) {
-		int attacker_leader_dist = _EspDistanceFromEdict(attacker, leader);
-		int defender_leader_dist = _EspDistanceFromEdict(targ, leader);
+	leader = _EspLivingLeader(attacker->client->resp.team);
+	if (!leader || leader == attacker)
+		return;
 
-		/* If attacker or defender are within ESP_ATTACKER_PROTECT_RADIUS units of the leader
-			or the leader is visible to either player
-		*/
-		if (attacker_leader_dist < ESP_ATTACKER_PROTECT_RADIUS ||
-		    defender_leader_dist < ESP_ATTACKER_PROTECT_RADIUS ||
-			visible(leader, targ, MASK_SOLID) || visible(leader, attacker, MASK_SOLID)) {
-			attacker->client->resp.score += ESP_LEADER_DANGER_PROTECT_BONUS;
-			attacker->client->resp.esp_leaderprotectcount++;
-			gi.bprintf(PRINT_MEDIUM, "%s gets %d bonus points for defending %s in the field!\n",
-				   attacker->client->pers.netname, ESP_LEADER_DANGER_PROTECT_BONUS, teams[attacker->client->resp.team].leader_name);
-		}
+	/* If attacker or defender are within ESP_ATTACKER_PROTECT_RADIUS units of the leader
+		or the leader is visible to either player
+	*/
+	if (_EspDistanceFromEdict(attacker, leader) < ESP_ATTACKER_PROTECT_RADIUS ||
+		_EspDistanceFromEdict(targ, leader) < ESP_ATTACKER_PROTECT_RADIUS ||
+		visible(leader, targ, MASK_SOLID) || visible(leader, attacker, MASK_SOLID)) {
+		attacker->client->resp.score += ESP_LEADER_DANGER_PROTECT_BONUS;
+		attacker->client->resp.esp_leaderprotectcount++;
+		gi.bprintf(PRINT_MEDIUM, "%s gets %d bonus points for defending %s in the field!\n",
+			   attacker->client->pers.netname, ESP_LEADER_DANGER_PROTECT_BONUS, teams[attacker->client->resp.team].leader_name);
+
+		// Set framenum to prevent multiple bonuses too quickly
+		attacker->client->resp.esp_lastprotectleader = level.realFramenum;
 	}
-	// Set framenum to prevent multiple bonuses too quickly
-	attacker->client->resp.esp_lastprotectcap = level.realFramenum;
-	return;
 }
 
 /*
-Espionage Harrass Enemy Leader Bonus
+Espionage Harrass Enemy Leader Bonus, for fragging a defender of the enemy leader.
+Fragging the leader is rewarded by _EspBonusFragLeader instead.
 */
 void _EspBonusHarassLeader(edict_t *targ, edict_t *attacker)
 {
-	edict_t *leader = NULL;
+	edict_t *leader;
 
 	// You can't attack a leader on a team that doesn't have one
 	if (attacker->client->resp.team == TEAM1 && espsettings.esp_mode == ESPMODE_ETV)
 		return;
 
-	if (IS_LEADER(targ))
-		leader = targ;
-	/*
-	Leader attack bonus
-	*/
-	if (leader && leader != attacker && attacker->client->resp.team != leader->client->resp.team) {
-		int attacker_leader_dist = _EspDistanceFromEdict(attacker, leader);
+	// Attacker may have left their team before the kill
+	if (attacker->client->resp.team == NOTEAM)
+		return;
 
-		/* If attacker or defender are within ESP_ATTACKER_PROTECT_RADIUS units of the leader
-			or the leader is visible to either player
-		*/
-		if (attacker_leader_dist < ESP_ATTACKER_HARASS_RADIUS ||
-			visible(leader, targ, MASK_SOLID) || visible(leader, attacker, MASK_SOLID)) {
-			attacker->client->resp.score += ESP_LEADER_HARASS_BONUS;
-			gi.bprintf(PRINT_MEDIUM, "%s gets %d bonus points for harassing %s in the field!\n",
-				   attacker->client->pers.netname, ESP_LEADER_HARASS_BONUS, teams[targ->client->resp.team].leader_name);
-		}
+	leader = _EspLivingLeader(targ->client->resp.team);
+	if (!leader || leader == targ)
+		return;
+
+	/* If attacker is within ESP_ATTACKER_HARASS_RADIUS units of the leader
+		or the leader is visible to either player
+	*/
+	if (_EspDistanceFromEdict(attacker, leader) < ESP_ATTACKER_HARASS_RADIUS ||
+		visible(leader, targ, MASK_SOLID) || visible(leader, attacker, MASK_SOLID)) {
+		attacker->client->resp.score += ESP_LEADER_HARASS_BONUS;
+		gi.bprintf(PRINT_MEDIUM, "%s gets %d bonus points for harassing %s in the field!\n",
+			   attacker->client->pers.netname, ESP_LEADER_HARASS_BONUS, teams[targ->client->resp.team].leader_name);
+
+		// Set framenum to prevent multiple bonuses too quickly
+		attacker->client->resp.esp_lasthurtleader = level.realFramenum;
 	}
-	// Set framenum to prevent multiple bonuses too quickly
-	attacker->client->resp.esp_lasthurtleader = level.framenum;
-	return;
 }
 
 /*
@@ -178,11 +192,7 @@ Espionage Leader Frag Bonus
 */
 void _EspBonusFragLeader(edict_t *targ, edict_t *attacker)
 {
-	int i, enemyteam;
-	edict_t *ent;
-
 	if (IS_LEADER(targ)){
-		attacker->client->resp.esp_lasthurtleader = level.framenum;
 		attacker->client->resp.score += ESP_LEADER_FRAG_BONUS;
 		gi.bprintf(PRINT_MEDIUM,
 			   "%s gets %d bonus points for eliminating the enemy leader!\n", 
@@ -211,13 +221,6 @@ void _EspBonusFragLeader(edict_t *targ, edict_t *attacker)
 			}
 		} else {
 			espsettings.lastkilledleader = attacker;
-		}
-
-		enemyteam = (targ->client->resp.team != attacker->client->resp.team);
-		for (i = 1; i <= game.maxclients; i++) {
-			ent = g_edicts + i;
-			if (ent->inuse && ent->client->resp.team == enemyteam)
-				ent->client->resp.esp_lasthurtleader = 0;
 		}
 
 	// Set framenum to prevent multiple bonuses too quickly
@@ -280,6 +283,9 @@ void _EspBonusDefendCapture(edict_t *targ, edict_t *attacker)
 		return;
 
 	edict_t *cap = espsettings.capturepoint;
+	if (!cap || !cap->inuse)
+		return;
+
 	int attacker_cap_dist = _EspDistanceFromEdict(attacker, cap);
 	int defender_cap_dust = _EspDistanceFromEdict(targ, cap);
 
@@ -291,21 +297,18 @@ void _EspBonusDefendCapture(edict_t *targ, edict_t *attacker)
 	visible(cap, attacker, MASK_SOLID)) {
 		// we defended the base flag
 		attacker->client->resp.score += ESP_FLAG_DEFENSE_BONUS;
-		if (cap->solid == SOLID_NOT) {
-			gi.bprintf(PRINT_MEDIUM, "%s defends the %s.\n",
-				attacker->client->pers.netname, espsettings.target_name);
-			IRC_printf(IRC_T_GAME, "%n defends the %n.\n",
-				attacker->client->pers.netname,
-				espsettings.target_name);
-		}
+		gi.bprintf(PRINT_MEDIUM, "%s defends the %s.\n",
+			attacker->client->pers.netname, espsettings.target_name);
+		IRC_printf(IRC_T_GAME, "%n defends the %n.\n",
+			attacker->client->pers.netname,
+			espsettings.target_name);
+
+		// Stats
+		attacker->client->resp.esp_capdefendercount++;
+
+		// Set framenum to prevent multiple bonuses too quickly
+		attacker->client->resp.esp_lastprotectcap = level.realFramenum;
 	}
-
-	// Stats
-	attacker->client->resp.esp_capdefendercount++;
-
-	// Set framenum to prevent multiple bonuses too quickly
-	attacker->client->resp.esp_lastprotectcap = level.realFramenum;
-	return;
 }
 
 void EspScoreBonuses(edict_t * targ, edict_t * attacker)
@@ -314,6 +317,7 @@ void EspScoreBonuses(edict_t * targ, edict_t * attacker)
 	Multiple bonus points, for:
 	- Fragging the enemy leader
 	- Defending your leader
+	- Harassing the defenders of the enemy leader
 	- Defending the capture point as TEAM2
 	*/
 
@@ -342,12 +346,12 @@ void EspScoreBonuses(edict_t * targ, edict_t * attacker)
 		gi.dprintf("%s: level.realFramenum is %i, subtracted ESP_BONUS_COOLDOWN is %i\n", __func__, level.realFramenum, bonusEligible);
 	}
 
-	// If the attacker has already received a bonus in the last ESP_BONUS_COOLDOWN frames
-	if (lpc > (level.realFramenum - ESP_BONUS_COOLDOWN))
+	// Each of these is given at most once every ESP_BONUS_COOLDOWN frames
+	if (_EspBonusReady(lpc))
 		_EspBonusDefendCapture(targ, attacker);
-	if (lpl > (level.realFramenum - ESP_BONUS_COOLDOWN))
+	if (_EspBonusReady(lpl))
 		_EspBonusDefendLeader(targ, attacker);
-	if (lhl > (level.realFramenum - ESP_BONUS_COOLDOWN))
+	if (_EspBonusReady(lhl))
 		_EspBonusHarassLeader(targ, attacker);
 
 	// This will always award a bonus if the attacker is eligible, no time limit
@@ -484,7 +488,7 @@ void EspMakeCapturePoint(edict_t *flag)
 		flag->obj_arrow->movetype = MOVETYPE_NOCLIP;
 		flag->obj_arrow->classname = "ind_arrow_objective";
 		flag->obj_arrow->owner = flag;
-		flag->obj_arrow->s.effects |= RF_INDICATOR | RF_GLOW;
+		flag->obj_arrow->s.renderfx = RF_INDICATOR | RF_GLOW;
 		flag->obj_arrow->s.modelindex = level.model_arrow;
 
 		VectorCopy(flag->s.origin, flag->obj_arrow->s.origin);

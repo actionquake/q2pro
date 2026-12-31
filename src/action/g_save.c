@@ -408,6 +408,13 @@ void InitGame( void )
 	noscore = gi.cvar( "noscore", "0", CVAR_LATCH );	// Was serverinfo
 	hud_noscore = gi.cvar( "hud_noscore", "0", CVAR_LATCH ); // Hide score from HUD in teamplay.
 	use_newscore = gi.cvar( "use_newscore", "0", 0 );
+	// Registered here so they exist (rcon, cvarlist) from server start;
+	// the code that uses them looks them up by name (g_combat.c, p_client.c)
+	gi.cvar( "use_truedmg", "0", 0 );		// 1 = scoreboard, sorting, spectator HUD and stats logs use true damage
+	gi.cvar( "assist_mindmg", "40", 0 );	// true damage needed for an assist (an active leg hit always counts)
+	gi.cvar( "assist_msg", "1", 0 );		// assist notice: 0 off, 1 immediately, 2 on own death or round end
+	gi.cvar( "stats_feed", "1", 0 );		// stats feed for MVD demos (tng_feed.c): 0 off, 1 on
+	gi.cvar( "stats_live_ms", "1000", 0 );	// stats feed: live counters at most this often, 0 = round end only
 	scoreboard = gi.cvar( "scoreboard", "", 0 );
 	use_voice = gi.cvar( "use_voice", "1", 0 );	//slicer
 	ppl_idletime = gi.cvar( "ppl_idletime", "15", 0 );
@@ -634,6 +641,7 @@ void InitGame( void )
     }
 	sv_antilag = gi.cvar("sv_antilag", "1", CVAR_SERVERINFO | CVAR_SERVERINFO_EXT);
 	sv_antilag_interp = gi.cvar("sv_antilag_interp", "0", CVAR_SERVERINFO | CVAR_SERVERINFO_EXT);
+	Aimlog_Init();
 	sv_limp_highping = gi.cvar("sv_limp_highping", "70", CVAR_SERVERINFO_EXT); 	// Removed it from Serverinfo
 	mapvote_next_limit = gi.cvar( "mapvote_next_limit", "0", 0);
 	stat_apikey = gi.cvar("stat_apikey", "none", 0); // Never include this in serverinfo!

@@ -292,6 +292,7 @@
 #include	"tng_jump.h"
 #include	"g_grapple.h"
 #include	"p_antilag.h"
+#include	"tng_aimlog.h"
 #if AQTION_CURL
 #include 	"tng_net.h"
 #endif
@@ -369,6 +370,7 @@ typedef struct gclient_s gclient_t;
 #define SPECFL_KILLFEED					BIT(0)
 #define SPECFL_SPECHUD					BIT(1)
 #define SPECFL_SPECHUD_NEW				BIT(2)
+#define SPECFL_STATS					BIT(3)	// userinfo cl_spectatorstats: receive the stats feed (tng_feed.c)
 
 // variable server FPS
 #ifndef NO_FPS
@@ -886,6 +888,8 @@ typedef struct
   // Matchmode carryover scores (persist across map changes)
   int carryover_scores[TEAM_TOP];
   qboolean carryover_active; // true if we're on map 2 with carried-over scores
+
+  int feed_next_id;		// last stats feed id given out since the server started (tng_feed.c)
 }
 game_locals_t;
 
@@ -1466,6 +1470,14 @@ extern int (*engine_Client_GetProtocol)(edict_t *ent);
 int Client_GetVersion(edict_t *ent);
 int Client_GetProtocol(edict_t *ent);
 
+// Laser dot drawn by the client, same values as in inc/common/protocol.h
+#define svc_setting				24
+#define CLS_PREDICTLASER		14
+#define SVS_LASER				4
+extern int (*engine_Client_GetSetting)(edict_t *ent, int index);
+int Client_GetSetting(edict_t *ent, int index);
+void SendLaserState(edict_t *ent);
+
 extern void(*engine_Ghud_ClearForClient)(edict_t *ent);
 extern int(*engine_Ghud_NewElement)(edict_t *ent, int type);
 extern void(*engine_Ghud_RemoveElement)(edict_t *ent, int i);
@@ -1667,7 +1679,7 @@ qboolean CanDamage (edict_t * targ, edict_t * inflictor);
 void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker,
 	       const vec3_t dir, const vec3_t point, const vec3_t normal, int damage,
 	       int knockback, int dflags, int mod);
-void T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
+int T_RadiusDamage (edict_t * inflictor, edict_t * attacker, float damage,
 		     edict_t * ignore, float radius, int mod);
 
 // damage flags
@@ -1863,6 +1875,8 @@ void P_ProjectSource(gclient_t *client, vec3_t point, vec3_t distance, vec3_t fo
 void weapon_grenade_fire(edict_t* ent, qboolean held);
 void InitTookDamage(void);
 void ProduceShotgunDamageReport(edict_t*);
+void Stats_TookDamageSnapshot(int *out);
+void Stats_ShellHits(edict_t *self, int mod, const int *before);
 
 //tng_stats.c
 void G_RegisterScore(void);
@@ -1934,7 +1948,9 @@ typedef struct gunStats_s
 	int hits;		//Number of hits
 	int headshots;	//Number of headshots
 	int kills;		//Number of kills
-	int damage;		//Damage dealt
+	int damage;		//Damage dealt (raw)
+	int tdamage;	//True damage dealt (health actually removed)
+	int locations[LOC_MAX];	//Hits per location (LOC_*), 0 unused
 } gunStats_t;
 
 typedef struct lt_stats_s
@@ -2000,6 +2016,8 @@ typedef struct
 	ignorelist_t ignorelist;
 	gitem_t *chosenItem2;		// Support for item kit mode
 
+	int feed_id;		// stats feed id, kept across maps while connected; 0 = not given yet (tng_feed.c)
+
 	#if USE_AQTION
 	char steamid[24];
 	char discordid[24];
@@ -2024,6 +2042,7 @@ typedef struct
   int deaths;			// deaths
 
   int damage_dealt;		// keep track of damage dealt by player to other players
+  int tdamage_dealt;		// true damage dealt (health actually removed), see use_truedmg
 
   int team;			// team the player is on
   int subteam;
@@ -2037,6 +2056,7 @@ typedef struct
   int ctf_lastfraggedcarrier;
 
   int joined_team;		// last frame # at which the player joined a team
+  int active_frames;		// frames played, see Stats_CountPlayTime
   int lastWave;			//last time used wave
 
   radio_t radio;
@@ -2069,6 +2089,9 @@ typedef struct
   int hitsTotal;					//Total number of hits
   int streakKills;					//Kills in a row
   int roundStreakKills;				//Kills in a row in that round
+  int assists;						//Assists this match (see Add_Assists)
+  int streakAssists;				//Assists since last death, reset like streakKills
+  int roundAssists;					//Assists this round, reset like roundStreakKills
   int streakHS;						//Headshots in a Row
   int streakKillsHighest;			//Highest kills in a row
   int streakHSHighest;				//Highest headshots in a Row
@@ -2315,6 +2338,10 @@ struct gclient_s
 	int			ff_warning;
 
 	int			radio_num_kills;
+
+	// assist_msg 2: assists held back until this player dies or the round ends
+	int			assist_pending;
+	char		assist_pending_msg[256];
 
 	int			last_damaged_part;
 	char		last_damaged_players[256];
@@ -2873,6 +2900,7 @@ typedef struct
 	int kills;
 	int deaths;
 	int damage_dealt;
+	int tdamage_dealt;
 	int ctf_caps;
 	int shotsTotal;
 	int hitsTotal;
@@ -2891,6 +2919,9 @@ typedef struct
 	int team_kills;
 	int streakKillsHighest;
 	int streakHSHighest;
+	int active_frames;
+	int assists;
+	int feed_id;		// stats feed id, taken back on restore
 
 }
 gghost_t;
@@ -2995,6 +3026,7 @@ extern char ml_creator[101];
 void Cmd_Ghost_f (edict_t * ent);
 void Cmd_AutoRecord_f(edict_t * ent);
 qboolean Ghost_Exist(edict_t *ent);
+gghost_t *Ghost_Find(edict_t *ent);	// this player's ghost, or NULL
 
 typedef struct team_s
 {
@@ -3132,3 +3164,42 @@ void lc_start_request_function(request_t* request);
 #define CALL_DISCORD_WEBHOOK(msg, type, award) // Do nothing if AQTION_CURL is disabled
 #define CALL_STATS_API(stats) // Do nothing if AQTION_CURL is disabled
 #endif
+
+// tng_stats.c / g_combat.c -- weapon stat slots and true damage
+int Stats_GunSlot(int mod);		// gunstats[] slot for a MOD, 0 = not tracked
+qboolean TrueDmg_On(void);		// use_truedmg
+void Stats_CountPlayTime(void);
+int Stats_PlayTime(const gclient_t *cl);	// seconds played, what FPM is based on
+int Stats_Damage(const gclient_t *cl);		// damage total use_truedmg selects (scoreboard, logs)
+int Stats_GunDamage(const gunStats_t *gun);	// per-weapon damage use_truedmg selects
+
+// g_combat.c -- per-round true damage (round damage summary, assists)
+void RoundDmg_Reset(void);					// round start
+void RoundDmg_ClearSlot(int idx);			// player changed team / slot reused
+int RoundDmg_Get(int att, int vic);			// true damage att did to vic this round
+int RoundDmg_FirstHit(int att, int vic);	// frame (+1) of att's first hit on vic, 0 = never
+void RoundDmg_Bleed(edict_t *ent, int hp);	// Do_Bleeding: hp actually lost this tick
+
+// g_combat.c / p_client.c -- assists
+qboolean RoundDmg_LegHit(int att, int vic);	// att's leg hit on vic is still active (not bandaged)
+void RoundDmg_ClearLegs(int vic);			// vic bandaged: forget who hit the legs
+void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg);
+void Assists_Flush(edict_t *ent);			// print held-back assists (assist_msg 2)
+void Assists_FlushAll(void);				// round end
+
+// tng_feed.c -- stats feed (svc_userstatistic lines for MVD demos, doc/stats-feed.md)
+int Feed_Id(edict_t *ent);				// stats feed id, given out on first use
+void Feed_InitLevel(void);				// map start
+void Feed_Frame(void);					// every frame
+void Feed_PlayerBegin(edict_t *ent);	// player entered (after any ghost restore)
+void Feed_PlayerLeft(edict_t *ent);		// player disconnected
+void Feed_Reclaim(edict_t *ent, int id);	// ghost restored: back to the old id
+void Feed_DemoStarted(void);			// TNG started an MVD recording
+void Feed_ScoresReset(void);			// resetscores: new match id
+void Feed_RoundStart(void);
+void Feed_RoundEnd(int winner);
+void Feed_MatchEnd(void);
+void Feed_FragBegin(edict_t *victim);	// a death is being handled
+void Feed_FragKiller(edict_t *killer, int mod);	// who is credited
+void Feed_FragAssist(edict_t *assister);
+void Feed_FragEnd(void);				// death handled: send the frag line

@@ -199,7 +199,7 @@ void    R_Shutdown(bool total);
 // are flood filled to eliminate mip map edge errors, and pics have
 // an implicit "pics/" prepended to the name. (a pic name that starts with a
 // slash will not use the "pics/" prefix or the ".pcx" postfix)
-void    R_BeginRegistration(const char *map);
+void    R_BeginRegistration(const char *map);    // the .bsp's path, or NULL
 qhandle_t R_RegisterModel(const char *name);
 qhandle_t R_RegisterImage(const char *name, imagetype_t type,
                           imageflags_t flags);
@@ -214,6 +214,12 @@ void    R_EndRegistration(void);
 
 void    R_RenderFrame(const refdef_t *fd);
 void    R_LightPoint(const vec3_t origin, vec3_t light);
+
+// Blood on the world around `origin`, `size` a radius in world units. The
+// shade of red is picked by `seed`: Q_rand() for a hit, something steady for
+// a thing that marks every frame. Does nothing unless gl_stainmaps is on.
+void    R_AddStain(const vec3_t origin, float size, uint32_t seed);
+bool    R_StainmapsActive(void);   // is gl_stainmaps on and a buffer live
 
 void    R_ClearColor(void);
 void    R_SetAlpha(float clpha);

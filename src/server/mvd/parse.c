@@ -150,8 +150,16 @@ static void MVD_ParseMulticast(mvd_t *mvd, multicast_t to, int extrabits)
         MVD_Destroyf(mvd, "read past end of message");
     }
 
-    if (mvd->demoseeking)
+    if (mvd->demoseeking) {
+#if USE_REF
+        // Seeking drops the transient effects, but the permanent marks of a
+        // fight should stay: pre-stain the world so a highlight clip lands
+        // where the blood already is. No-op unless gl_stainmaps is on.
+        extern void CL_StainFromMVDMulticast(const byte *data, size_t len);
+        CL_StainFromMVDMulticast(data, length);
+#endif
         return;
+    }
 
     if (to) {
         leaf1 = CM_LeafNum(&mvd->cm, leafnum);
@@ -190,6 +198,17 @@ static void MVD_UnicastSend(mvd_t *mvd, bool reliable, const byte *data, size_t 
     mvd_player_t *target;
     mvd_client_t *client;
     client_t *cl;
+
+    // the game's stats feed (recorded from the dummy only) is for every
+    // viewer, whoever they chase, but older protocols drop on the command
+    if (length && data[0] == svc_userstatistic) {
+        FOR_EACH_MVDCL(client, mvd) {
+            cl = client->cl;
+            if (cl->state >= cs_spawned && cl->protocol >= PROTOCOL_VERSION_AQTION)
+                cl->AddMessage(cl, data, length, reliable);
+        }
+        return;
+    }
 
     // send to all relevant clients
     FOR_EACH_MVDCL(client, mvd) {

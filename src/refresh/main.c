@@ -46,6 +46,8 @@ cvar_t *gl_partscale;
 cvar_t *gl_partstyle;
 cvar_t *gl_beamstyle;
 cvar_t *gl_celshading;
+cvar_t *gl_stainmaps;
+cvar_t *gl_stain_scale;
 cvar_t *gl_dotshading;
 cvar_t *gl_shadows;
 cvar_t *gl_modulate;
@@ -422,6 +424,13 @@ static void GL_DrawNullModel(void)
         VectorMA(e->origin, -16, glr.entaxis[0], points[0]);
         VectorMA(e->origin, -16, glr.entaxis[1], points[2]);
         VectorMA(e->origin, -16, glr.entaxis[2], points[4]);
+        // and the far ends, which the legacy path draws too: left unset
+        // they were stack garbage, often zero, so every model-less entity
+        // (AQtion has no smoke or flash model for bullet impacts) drew
+        // lines to the world origin
+        VectorMA(e->origin, 16, glr.entaxis[0], points[1]);
+        VectorMA(e->origin, 16, glr.entaxis[1], points[3]);
+        VectorMA(e->origin, 16, glr.entaxis[2], points[5]);
     //}
     //rekkie -- allow gl_showtris to show nodes points as a cross configuration -- e
 
@@ -1630,6 +1639,10 @@ static void GL_DrawEntities(int musthave, int canthave)
         if ((ent->flags & musthave) != musthave || (ent->flags & canthave))
             continue;
 
+        // indicators get their own pass after the alpha faces
+        if (IS_INDICATOR(ent->flags) && !(ent->flags & RF_WEAPONMODEL) && musthave != RF_INDICATOR)
+            continue;
+
         glr.ent = ent;
 
         // convert angles to axis
@@ -1654,7 +1667,11 @@ static void GL_DrawEntities(int musthave, int canthave)
 
         model = MOD_ForHandle(ent->model);
         if (!model) {
-            GL_DrawNullModel();
+            // a debug marker, drawn through walls: AQtion has no smoke or
+            // flash model, so without the cvar every bullet impact put two
+            // of these on screen, behind walls too
+            if (gl_showorigins->integer)
+                GL_DrawNullModel();
             continue;
         }
 
@@ -1886,6 +1903,9 @@ void R_RenderFrame(const refdef_t *fd)
     if (!(glr.fd.rdflags & RDF_NOWORLDMODEL))
         GL_DrawAlphaFaces();
 
+    // glass drawn later would blend over these, as they don't write depth
+    GL_DrawEntities(RF_INDICATOR, RF_WEAPONMODEL);
+
     GL_DrawEntities(RF_TRANSLUCENT | RF_WEAPONMODEL, 0);
 
     GL_DrawDebugObjects();
@@ -1956,6 +1976,23 @@ void R_EndFrame(void)
 
 // ==============================================================================
 
+// stain <radius>: mark the world at the camera. A developer's
+// tool for proving the stainmap path with a mark big enough to see,
+// since the in-game ones are a luxel or two wide.
+static void GL_Stain_f(void)
+{
+    if (Cmd_Argc() < 2) {
+        Com_Printf("Usage: %s <radius>\n", Cmd_Argv(0));
+        return;
+    }
+    if (!gl_stainmaps->integer) {
+        Com_Printf("gl_stainmaps is off\n");
+        return;
+    }
+    R_AddStain(glr.fd.vieworg, Q_atof(Cmd_Argv(1)), Q_rand());
+    Com_Printf("stained %d surface(s)\n", GL_StainCount());
+}
+
 static void GL_Strings_f(void)
 {
     RT_Acquire();
@@ -2010,6 +2047,15 @@ static size_t GL_ViewCluster_m(char *buffer, size_t size)
     return Q_snprintf(buffer, size, "%d", glr.viewcluster1);
 }
 
+static void gl_stainmaps_changed(cvar_t *self)
+{
+    // Turned on, the world needs a writable copy of its light; turned off,
+    // the copy goes and the BSP's own lump lights it again - so the stains
+    // of the match so far vanish rather than lingering until a map change.
+    if (gl_static.world.cache)
+        GL_StainReset();
+}
+
 static void gl_lightmap_changed(cvar_t *self)
 {
     RT_Acquire();
@@ -2041,6 +2087,8 @@ static void gl_modulate_changed(cvar_t *self)
 static void gl_drawsky_changed(cvar_t *self)
 {
     RT_Acquire();
+    // any non-numeric value is a sky name, see CL_SetSky
+    gl_static.drawsky = self->integer || (self->string[0] && !COM_IsFloat(self->string));
     if (gl_static.world.cache)
         CL_SetSky();
 }
@@ -2065,6 +2113,13 @@ static void GL_Register(void)
     gl_partstyle = Cvar_Get("gl_partstyle", "0", 0);
     gl_beamstyle = Cvar_Get("gl_beamstyle", "0", 0);
     gl_celshading = Cvar_Get("gl_celshading", "0", 0);
+    gl_stainmaps = Cvar_Get("gl_stainmaps", "0", CVAR_ARCHIVE);
+    gl_stainmaps->changed = gl_stainmaps_changed;
+    // In-game impacts are 8-30 units and a luxel is 16, so the base marks
+    // are a luxel or two - true to aprq2, but easy to miss on a reel that
+    // dwells on each clip for a few seconds. This scales every stain's
+    // reach so the gore can be turned up without a rebuild; 1 is aprq2.
+    gl_stain_scale = Cvar_Get("gl_stain_scale", "5", CVAR_ARCHIVE);
     gl_dotshading = Cvar_Get("gl_dotshading", "1", 0);
     gl_shadows = Cvar_Get("gl_shadows", "0", CVAR_ARCHIVE);
     gl_modulate = Cvar_Get("gl_modulate", "1", CVAR_ARCHIVE);
@@ -2106,7 +2161,7 @@ static void GL_Register(void)
     gl_znear = Cvar_Get("gl_znear", "2", CVAR_CHEAT);
     gl_drawworld = Cvar_Get("gl_drawworld", "1", CVAR_CHEAT);
     gl_drawentities = Cvar_Get("gl_drawentities", "1", CVAR_CHEAT);
-    gl_drawsky = Cvar_Get("gl_drawsky", "1", 0);
+    gl_drawsky = Cvar_Get("gl_drawsky", "1", CVAR_ARCHIVE);
     gl_drawsky->changed = gl_drawsky_changed;
     gl_showtris = Cvar_Get("gl_showtris", "0", CVAR_CHEAT);
     gl_showedges = Cvar_Get("gl_showedges", "0", CVAR_CHEAT); //rekkie -- gl_showedges
@@ -2142,15 +2197,18 @@ static void GL_Register(void)
 
     gl_lightmap_changed(NULL);
     gl_modulate_entities_changed(NULL);
+    gl_drawsky_changed(gl_drawsky);
     gl_swapinterval_changed(gl_swapinterval);
 
     Cmd_AddCommand("strings", GL_Strings_f);
+    Cmd_AddCommand("stain", GL_Stain_f);
     Cmd_AddMacro("gl_viewcluster", GL_ViewCluster_m);
 }
 
 static void GL_Unregister(void)
 {
     Cmd_RemoveCommand("strings");
+    Cmd_RemoveCommand("stain");
 }
 
 static void APIENTRY myDebugProc(GLenum source, GLenum type, GLuint id, GLenum severity,

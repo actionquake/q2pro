@@ -28,6 +28,7 @@ common_src = [
   'src/common/pmove/common.c',
   'src/common/pmove/new.c',
   'src/common/pmove/old.c',
+  'src/common/fuzzy.c',
   'src/common/prompt.c',
   'src/common/sizebuf.c',
   'src/common/utils.c',
@@ -205,12 +206,14 @@ action_src = [
   'src/action/p_hud.c',
   'src/action/p_view.c',
   'src/action/p_weapon.c',
+  'src/action/tng_aimlog.c',
   'src/action/tng_balancer.c',
   'src/action/tng_flashlight.c',
   'src/action/tng_ini.c',
   'src/action/tng_irc.c',
   'src/action/tng_jump.c',
   'src/action/tng_stats.c',
+  'src/action/tng_feed.c',
   'src/shared/shared.c'
 ]
 

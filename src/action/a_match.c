@@ -85,9 +85,15 @@ void SendScores(void)
 	}
 	gi.bprintf(PRINT_HIGH, "Match is over, waiting for next map, please vote a new one..\n");
 
+	// Matchmode doesn't go through EndDMLevel, so stop the MVD here or it
+	// keeps recording while idle players wait for a map vote.
+	if (use_mvd2->value)
+		StopAutoRecordDemo();
+
 	// Needed to add this here because Matchmode does not call BeginIntermission, but other teamplay modes do call it
 	LOG_MATCH(); // Generates end of game stats
 	LOG_END_MATCH_STATS(); // Generates end of match stats
+	Feed_MatchEnd();
 	CALL_DISCORD_WEBHOOK(MM_MATCH_END_MSG, MATCH_END_MSG, AWARD_NONE);
 	// Stats: Reset roundNum
 	game.roundNum = 0;

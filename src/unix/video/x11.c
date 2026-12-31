@@ -536,6 +536,46 @@ static void configure_event(XConfigureEvent *event)
     mode_changed();
 }
 
+static void char_event(XKeyEvent *event)
+{
+    KeySym sym;
+    char buf[8];
+
+    // AltGr is neither of these
+    if (event->state & (ControlMask | Mod1Mask))
+        return;
+
+    XLookupString(event, buf, sizeof(buf), &sym, NULL);
+
+    // dead keys type their character right away, there is nothing to compose
+    switch (sym) {
+    case XK_dead_grave:
+        sym = '`';
+        break;
+    case XK_dead_circumflex:
+        sym = '^';
+        break;
+    case XK_dead_tilde:
+        sym = '~';
+        break;
+    }
+
+    if (sym >= 32 && sym < 256) {
+        Key_CharEvent(sym);     // Latin-1 keysyms match Unicode
+    } else if (sym >= 0x1000100 && sym <= 0x110ffff) {
+        Key_CharEvent(sym - 0x1000000);
+    } else switch (sym >> 8) {
+        case 0x5:   // Arabic
+        case 0x6:   // Cyrillic
+        case 0x7:   // Greek
+        case 0xc:   // Hebrew
+        case 0xd:   // Thai
+            // legacy keysyms, only the fact it's not Latin matters
+            Key_CharEvent(0x400);
+            break;
+    }
+}
+
 static void key_event(XKeyEvent *event)
 {
     const keytable_t *tab = x11.evdev ? &keytable_evdev : &keytable_at;
@@ -551,6 +591,9 @@ static void key_event(XKeyEvent *event)
     }
 
     Key_Event2(key, event->type == KeyPress, com_eventTime);
+
+    if (event->type == KeyPress)
+        char_event(event);
 }
 
 static void button_event(XButtonEvent *event)
@@ -940,6 +983,7 @@ static bool probe(void)
 
 const vid_driver_t vid_x11 = {
     .name = "x11",
+    .text_events = true,
 
     .probe = probe,
     .init = init,

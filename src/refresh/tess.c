@@ -758,7 +758,7 @@ static void GL_DrawFace(const mface_t *surf)
             texnum[TMU_GLOWMAP] = 0;
         }
     } else if (state & GLS_CLASSIC_SKY) {
-        if (q_likely(gl_drawsky->integer)) {
+        if (q_likely(gl_static.drawsky)) {
             texnum[TMU_LIGHTMAP] = image->texnum2;
         } else {
             texnum[TMU_TEXTURE ] = TEXNUM_BLACK;

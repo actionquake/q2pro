@@ -445,7 +445,7 @@ void R_SetSky(const char *name, float rotate, bool autorotate, const vec3_t axis
     const image_t   *image;
     imageflags_t    flags = IF_NONE;
 
-    if (!gl_drawsky->integer) {
+    if (!gl_static.drawsky) {
         R_UnsetSky();
         return;
     }
@@ -489,6 +489,7 @@ void R_SetSky(const char *name, float rotate, bool autorotate, const vec3_t axis
         }
         image = IMG_Find(pathname, IT_SKY, flags);
         if (image == R_SKYTEXTURE) {
+            Com_EPrintf("Couldn't load sky '%s' (%s not found)\n", name, pathname);
             R_UnsetSky();
             return;
         }
