@@ -661,6 +661,7 @@ void ShutdownGame (void)
 #endif
 	//PG BUND
 	vExitGame ();
+	Aimlog_Shutdown();
 	gi.FreeTags (TAG_LEVEL);
 	gi.FreeTags (TAG_GAME);
 
@@ -1347,6 +1348,8 @@ void G_RunFrame (void)
 
 	// IRC poll
 	IRC_poll ();
+
+	Aimlog_Frame();
 
 	// If the server is empty, don't wait at intermission.
 	empty = ! _numclients();

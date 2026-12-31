@@ -1001,6 +1001,13 @@ The demos can also carry match data for demo parsers:
 
 The `mvd.lua` q2admin plugin triggered exclusively on matchmode chat messages ("The round will begin in X seconds!"), so it could never record deathmatch or non-match public servers. Setting `use_mvd2 2` replaces that plugin entirely.
 
+### Aimlog
+The aimlog writes every player's input, bullets and hits to a binary log on the server, for looking into suspected cheating and for measuring antilag. It is off by default, sends nothing to clients and changes nothing in the game. Tell your players if you turn it on. See `doc/aimlog.md` for the details and the file format.
+
+**Commands:**
+- `sv_aimlog [0/1/2]` (default: "0") - "1" logs everything, "2" leaves out the commands of spectators.
+- `sv_aimlog_dir [path]` (default: "aimlog") - Where the logs go: an absolute path, or relative to the directory the server runs in.
+
 ### Latency Compensation
 Antilag allows server operator to enable lag-compensation for aiming with hitscan weapons, useful for making high ping games more fair. Optionally, the server operator can enable interpolation along with antilag for aiming directly at player models to hit them. This has the side effect of being 'shot around corners', so the best use for this setting tends to be for matches where all players pings are very low.
 

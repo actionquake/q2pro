@@ -292,6 +292,7 @@
 #include	"tng_jump.h"
 #include	"g_grapple.h"
 #include	"p_antilag.h"
+#include	"tng_aimlog.h"
 #if AQTION_CURL
 #include 	"tng_net.h"
 #endif

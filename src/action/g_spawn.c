@@ -1749,6 +1749,8 @@ void SpawnEntities (const char *mapname, const char *entities, const char *spawn
 	}
 #endif
 //rekkie -- e
+
+	Aimlog_MapStart();
 }
 
 

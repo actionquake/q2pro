@@ -983,6 +983,7 @@ void T_Damage (edict_t * targ, edict_t * inflictor, edict_t * attacker, const ve
 		default:
 			break;
 		}
+		Aimlog_Hit(targ, attacker, mod, damage_type, gotArmor, friendlyFire, damage, point, dir, targ_maxs2);
 		if(friendlyFire && team_round_going)
 		{
 			Add_TeamWound(attacker, targ, mod);

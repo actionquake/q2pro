@@ -145,6 +145,8 @@ static void fire_lead (edict_t *self, vec3_t start, vec3_t aimdir, int damage, i
 			content_mask &= ~MASK_WATER;
 		}
 
+		Aimlog_Shot(self, start, aimdir, end, r, u, hspread, vspread, mod, false, water);
+
 		PRETRACE();
 		tr = gi.trace (start, NULL, NULL, end, self, content_mask);
 		POSTTRACE();
@@ -323,6 +325,8 @@ static void fire_lead_ap(edict_t *self, vec3_t start, vec3_t aimdir, int damage,
 		VectorCopy (start, water_start);
 		content_mask &= ~MASK_WATER;
 	}
+
+	Aimlog_Shot(self, start, aimdir, end, r, u, hspread, vspread, mod, true, water);
 
 	ignore = self;
 
