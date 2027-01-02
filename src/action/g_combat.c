@@ -469,6 +469,7 @@ typedef struct {
 } rd_share_t;
 
 static float round_dmg[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim]
+static float life_dmg[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim] since the victim last spawned, for assists
 static int first_hit[MAX_CLIENTS][MAX_CLIENTS];		// [attacker][victim] level.framenum + 1 of first hit, 0 = never
 static rd_share_t bleed_pool[MAX_CLIENTS][RD_POOL_MAX];	// [victim][entry]
 static int bleed_pool_n[MAX_CLIENTS];				// entries in use, 0 = not initialised
@@ -484,6 +485,7 @@ void RoundDmg_Reset(void)
 	memset(first_hit, 0, sizeof(first_hit));
 	memset(bleed_pool_n, 0, sizeof(bleed_pool_n));
 	memset(leg_hit, 0, sizeof(leg_hit));
+	memset(life_dmg, 0, sizeof(life_dmg));
 }
 
 void RoundDmg_ClearSlot(int idx)
@@ -493,6 +495,7 @@ void RoundDmg_ClearSlot(int idx)
 		return;
 	for (j = 0; j < MAX_CLIENTS; j++) {
 		round_dmg[idx][j] = round_dmg[j][idx] = 0;
+		life_dmg[idx][j] = life_dmg[j][idx] = 0;
 		first_hit[idx][j] = first_hit[j][idx] = 0;
 		leg_hit[idx][j] = leg_hit[j][idx] = false;
 
@@ -508,6 +511,27 @@ void RoundDmg_ClearSlot(int idx)
 	bleed_pool_n[idx] = 0;
 	td_acc_total[idx] = 0;
 	memset(td_acc_gun[idx], 0, sizeof(td_acc_gun[idx]));
+}
+
+// True damage att did to vic since vic last spawned. Same as RoundDmg_Get in
+// teamplay, where a life is a round; in modes with respawns (TDM, CTF,
+// Espionage) it starts over with each life, so assists only count damage
+// to the life that was fragged.
+int RoundDmg_LifeGet(int att, int vic)
+{
+	return (int)(life_dmg[att][vic] + 0.5f);
+}
+
+// vic (re)spawned: damage and leg hits on the previous life no longer count for assists
+void RoundDmg_NewLife(int vic)
+{
+	int i;
+	if (vic < 0 || vic >= MAX_CLIENTS)
+		return;
+	for (i = 0; i < MAX_CLIENTS; i++) {
+		life_dmg[i][vic] = 0;
+		leg_hit[i][vic] = false;
+	}
 }
 
 int RoundDmg_Get(int att, int vic)
@@ -592,6 +616,7 @@ static void TrueDmg_Instant(edict_t *targ, edict_t *attacker, int mod, int hp)
 	v = targ->client - game.clients;
 	if (team_round_going) {
 		round_dmg[a][v] += hp;
+		life_dmg[a][v] += hp;
 		RoundDmg_MarkHit(a, v);
 	}
 	TrueDmg_Credit(a, mod, hp);
@@ -676,8 +701,10 @@ void RoundDmg_Bleed(edict_t *ent, int hp)
 		if (p[i].amt <= 0 || p[i].att < 0)
 			continue;
 		share = hp * p[i].amt / sum;
-		if (team_round_going)
+		if (team_round_going) {
 			round_dmg[p[i].att][v] += share;
+			life_dmg[p[i].att][v] += share;
+		}
 		TrueDmg_Credit(p[i].att, p[i].mod, share);
 	}
 }

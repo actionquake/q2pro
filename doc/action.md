@@ -857,7 +857,7 @@ At the end of each teamplay round, every player gets one console line listing ea
 `Round TruDmg: Ralle 46 (20), ThelonuzMonk 12 (61)`
 
 ### Assists
-In teamplay rounds, when an enemy is fragged, every other player on an opposing team gets an assist if they removed at least `assist_mindmg` true damage from that enemy this round, or if their leg hit on the enemy is still active (the enemy has not bandaged since). The player who made the frag does not also get an assist. Teamkills and warmup give no assists.
+In team modes, when an enemy is fragged, every other player on an opposing team gets an assist if they removed at least `assist_mindmg` true damage from that enemy's current life, or if their leg hit on that life is still active (the enemy has not bandaged since). In teamplay a life is the whole round; in modes with respawns (Team Deathmatch, CTF, Espionage) damage from the enemy's earlier lives does not count. The player who made the frag does not also get an assist. Teamkills and warmup give no assists.
 
 Assists are shown in the `stats` command, in the scoreboard field `H` (`Ast`, see [Configurable Scoreboard](#configurable-scoreboard)) and are kept by [Ghost](#ghost). They are not yet written to the stats logs.
 
