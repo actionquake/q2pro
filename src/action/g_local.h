@@ -3181,6 +3181,8 @@ int RoundDmg_FirstHit(int att, int vic);	// frame (+1) of att's first hit on vic
 void RoundDmg_Bleed(edict_t *ent, int hp);	// Do_Bleeding: hp actually lost this tick
 
 // g_combat.c / p_client.c -- assists
+int RoundDmg_LifeGet(int att, int vic);		// true damage att did to vic since vic last spawned
+void RoundDmg_NewLife(int vic);				// vic spawned: forget damage and leg hits on the old life
 qboolean RoundDmg_LegHit(int att, int vic);	// att's leg hit on vic is still active (not bandaged)
 void RoundDmg_ClearLegs(int vic);			// vic bandaged: forget who hit the legs
 void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg);
