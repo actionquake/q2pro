@@ -851,10 +851,11 @@ void Add_Death( edict_t *ent, qboolean end_streak )
 ==================
 Assists
 
-Teamplay rounds only. When an enemy dies to a frag, every other player on a
+Team modes only. When an enemy dies to a frag, every other player on a
 team opposing the victim gets an assist if they removed at least
-assist_mindmg (40) true damage from the victim this round (health actually
-lost, RoundDmg_Get), or if their leg hit on the victim is still active (the
+assist_mindmg (40) true damage from the victim's current life (health
+actually lost since the victim last spawned, RoundDmg_LifeGet; in teamplay
+that is the round), or if their leg hit on that life is still active (the
 victim has not bandaged since). The killer never gets an assist for their
 own kill.
 
@@ -914,7 +915,7 @@ void Add_Assists(edict_t *victim, edict_t *killer, const char *death_msg)
 		if (cl->resp.team == NOTEAM || OnSameTeam(ent, victim))
 			continue;
 
-		dmg = RoundDmg_Get(i, v);
+		dmg = RoundDmg_LifeGet(i, v);
 		legs = RoundDmg_LegHit(i, v);
 		enough = (mindmg > 0) ? (dmg >= mindmg) : (dmg > 0);
 		if (!enough && !legs)
@@ -3243,6 +3244,9 @@ void PutClientInServer(edict_t * ent)
 	SelectSpawnPoint(ent, spawn_origin, spawn_angles);
 
 	index = ent - g_edicts - 1;
+
+	// a new life: assists only count damage and leg hits on this one
+	RoundDmg_NewLife(index);
 	client = ent->client;
 
 	FreeClientEdicts(client);
